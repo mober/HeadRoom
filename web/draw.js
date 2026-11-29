@@ -290,6 +290,7 @@ function renderProps() {
   el.hidden = false;
   el.innerHTML = DRAW_COLORS.map((c) => `<button type="button" class="sw${c === d.color ? " on" : ""}" data-color="${c}" style="background:${c}" aria-label="${L("Farbe", "Color")} ${c}"></button>`).join("") +
     (d.type === "text" ? `<button type="button" data-act="edit" title="${L("Text bearbeiten", "Edit text")}">✎</button>` : "") +
+    `<button type="button" data-act="clone" title="${L("Klonen (⌘D / Strg+D, oder ⌥/Alt + Ziehen)", "Clone (⌘D / Ctrl+D, or ⌥/Alt + drag)")}" aria-label="${L("Zeichnung klonen", "Clone drawing")}">${ICON('<rect x="6" y="6" width="9" height="9" rx="1.5"/><path d="M12 6V4.5A1.5 1.5 0 0 0 10.5 3h-6A1.5 1.5 0 0 0 3 4.5v6A1.5 1.5 0 0 0 4.5 12H6"/>')}</button>` +
     `<button type="button" data-act="del" title="${L("Löschen (Entf)", "Delete (Del)")}" aria-label="${L("Zeichnung löschen", "Delete drawing")}">${ICON('<path d="M3.5 5h11M7 5V3h4v2M5 5l.8 10h6.4L13 5"/>')}</button>`;
 }
 
@@ -336,6 +337,7 @@ $("drawProps").addEventListener("click", (e) => {
   if (c) { remember(); d.color = c.dataset.color; draw.color = d.color; store.set("drawColor", d.color); renderProps(); redraw(); save(); return; }
   const act = e.target.closest("[data-act]")?.dataset.act;
   if (act === "del") removeSelected();
+  if (act === "clone") cloneDrawing(d, true);
   if (act === "edit") editText(d);
 });
 
@@ -362,6 +364,23 @@ function localXY(e) {
 }
 function inPane(p) { const sz = paneSize(); return p.x >= 0 && p.y >= 0 && p.x <= sz.W && p.y <= sz.H; }
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+// Kopie einer Zeichnung (gleiche Form, Farbe, Text) – mit offset leicht versetzt, damit man sie sieht;
+// ohne offset genau darüber (für ⌥/Alt + Ziehen, dort wird die Kopie gleich verschoben)
+const CLONE_OFFSET = { x: 24, y: -18 };
+function cloneDrawing(d, offset) {
+  remember();
+  let points = d.points.map((p) => ({ t: p.t, p: p.p }));
+  if (offset) {
+    const moved = d.points.map(toXY).map((o) => fromXY(o.x + CLONE_OFFSET.x, o.y + CLONE_OFFSET.y, false));
+    if (moved.every(Boolean)) points = moved;
+  }
+  const c = { ...d, id: newId(), points };
+  draw.items.push(c);
+  select(c.id);
+  save();
+  return c;
+}
 
 function finish(type, points, extra = {}) {
   const d = { id: newId(), type, points, color: draw.color, ...extra };
@@ -429,10 +448,16 @@ layer.addEventListener("pointerdown", (e) => {
   e.stopPropagation();
   const d = draw.items.find((x) => x.id === g.dataset.id);
   if (!d) return;
-  if (draw.sel !== d.id) select(d.id);
   const h = e.target.closest("[data-h]");
   const p = localXY(e);
-  draw.drag = { id: d.id, handle: h ? +h.dataset.h : null, startX: p.x, startY: p.y, orig: d.points.map(toXY), moved: false };
+  if (e.altKey && !h) {
+    // ⌥/Alt + Ziehen: Kopie erzeugen und diese verschieben, das Original bleibt stehen (ein Rückgängig-Schritt)
+    const c = cloneDrawing(d, false);
+    draw.drag = { id: c.id, handle: null, startX: p.x, startY: p.y, orig: c.points.map(toXY), moved: false, cloned: true };
+  } else {
+    if (draw.sel !== d.id) select(d.id);
+    draw.drag = { id: d.id, handle: h ? +h.dataset.h : null, startX: p.x, startY: p.y, orig: d.points.map(toXY), moved: false };
+  }
   try { layer.setPointerCapture(e.pointerId); } catch (err) {}
 });
 layer.addEventListener("pointermove", (e) => {
@@ -442,7 +467,7 @@ layer.addEventListener("pointermove", (e) => {
   const p = localXY(e);
   const dx = p.x - dr.startX, dy = p.y - dr.startY;
   if (!dr.moved && Math.hypot(dx, dy) < 3) return;
-  if (!dr.moved) remember(); // Stand vor dem Verschieben (Punkte sind hier noch unverändert)
+  if (!dr.moved && !dr.cloned) remember(); // Stand vor dem Verschieben (beim Klonen schon gemerkt)
   dr.moved = true;
   if (dr.handle != null && d.points.length > 1) {
     const pt = fromXY(p.x, p.y, true);
@@ -467,6 +492,12 @@ layer.addEventListener("dblclick", (e) => {
 document.addEventListener("keydown", (e) => {
   if (!chart || $("view").hidden || e.target.closest("input, textarea, select")) return;
   const k = e.key.toLowerCase();
+  if ((e.metaKey || e.ctrlKey) && k === "d" && draw.sel) {
+    e.preventDefault(); // sonst Lesezeichen
+    const sel = draw.items.find((x) => x.id === draw.sel);
+    if (sel) cloneDrawing(sel, true);
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && (k === "z" || (e.ctrlKey && k === "y"))) {
     e.preventDefault();
     if (k === "y" || e.shiftKey) redoDraw(); else undoDraw();

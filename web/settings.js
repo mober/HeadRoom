@@ -16,6 +16,8 @@ const KEYS = [
   ["Alt F", "Fibonacci-Retracement"],
   ["Esc", L("Zeichnen abbrechen / Auswahl aufheben / Menü schließen", "Cancel drawing / deselect / close menu")],
   [L("Entf ⌫", "Del ⌫"), L("Gewählte Zeichnung löschen", "Delete selected drawing")],
+  ["⌘ D", L("Gewählte Zeichnung klonen (Windows: Strg+D)", "Clone selected drawing (Windows: Ctrl+D)")],
+  [L("⌥ Ziehen", "⌥ Drag"), L("Kopie einer Zeichnung herausziehen (Windows: Alt + Ziehen)", "Drag out a copy of a drawing (Windows: Alt + drag)")],
   ["⌘ Z", L("Zeichnung rückgängig (Windows: Strg+Z)", "Undo drawing (Windows: Ctrl+Z)")],
   ["⇧ ⌘ Z", L("Wiederholen (Windows: Strg+Y)", "Redo (Windows: Ctrl+Y)")],
 ];
