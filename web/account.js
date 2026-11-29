@@ -38,8 +38,48 @@ async function ensureAuth() {
   setInterval(syncPrefs, 2000);
   addEventListener("pagehide", () => syncPrefs(true));
   renderAccountWarning();
+  renderUserButton();
   return true;
 }
+
+// ---------------------------------------------------------------- Benutzer-Knopf oben rechts
+
+function renderUserButton() {
+  const b = $("userBtn");
+  if (!b || !account.me) return;
+  $("userName").textContent = account.me.user;
+  b.title = L(`Angemeldet als ${account.me.user}`, `Signed in as ${account.me.user}`);
+  b.setAttribute("aria-label", b.title);
+  b.hidden = false;
+}
+
+$("userBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const me = account.me;
+  if (!me) return;
+  const m = $("menu");
+  m.innerHTML = `<div class="menu-head">${L("Angemeldet als", "Signed in as")} <b>${esc(me.user)}</b> · ${me.role === "admin" ? "Admin" : L("Benutzer", "User")}</div>
+    <hr>
+    <button type="button" data-uact="password">${L("Passwort ändern …", "Change password …")}</button>
+    ${me.role === "admin" ? `<button type="button" data-uact="users">${L("Benutzer verwalten …", "Manage users …")}</button>` : ""}
+    <button type="button" data-uact="settings">${L("Einstellungen …", "Settings …")}</button>
+    <hr>
+    <button type="button" data-uact="logout" class="danger">${L("Abmelden", "Sign out")}</button>`;
+  m.onclick = (ev) => {
+    const act = ev.target.closest("[data-uact]")?.dataset.uact;
+    if (!act) return;
+    closeMenu();
+    if (act === "logout") return logout();
+    openDrawer();
+    // direkt zum passenden Abschnitt im Menü springen
+    const target = act === "password" ? $("pwForm") : act === "users" ? $("userList") : null;
+    if (target) setTimeout(() => {
+      target.scrollIntoView({ block: "start", behavior: "smooth" });
+      if (act === "password") target.querySelector("input[name=old]").focus({ preventScroll: true });
+    }, 250);
+  };
+  placeMenu($("userBtn"));
+});
 
 function syncPrefs(leaving) {
   if (!account.me) return;
