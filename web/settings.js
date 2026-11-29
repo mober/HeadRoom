@@ -34,7 +34,7 @@ function renderDrawer() {
     `<label><input type="checkbox" data-defind="${k}"${def.inds.includes(k) ? " checked" : ""}> ${esc(l)}</label>`).join("");
   const sysName = systemLang() === "de" ? "Deutsch" : "English";
 
-  $("drawerBody").innerHTML = `
+  $("drawerBody").innerHTML = accountSectionsHtml() + `
     <section class="set-sec">
       <h3>${L("Sprache", "Language")}</h3>
       <div class="set-row"><span>${L("Sprache", "Language")}</span>${segBtns("lang", [["system", L("System", "System")], ["de", "Deutsch"], ["en", "English"]], langPref())}</div>
@@ -93,8 +93,8 @@ function renderDrawer() {
 
     <section class="set-sec">
       <h3>${L("Daten", "Data")}</h3>
-      <p>${L("Deine Favoriten und Zeichnungen liegen nur in diesem Browser – andere Besucher sehen sie nicht, und auf einem anderen Gerät oder in einem anderen Browser hast du eine eigene Liste. Mit Export/Import nimmst du sie mit oder sicherst sie, zusammen mit diesen Einstellungen.",
-        "Your watchlist and drawings are stored in this browser only – other visitors don’t see them, and another device or browser has its own list. Use export/import to move or back them up, together with these settings.")}</p>
+      <p>${L("Sicherung von Favoriten, Zeichnungen und Einstellungen deines Kontos als Datei. Import ersetzt den Stand in deinem Konto.",
+        "Back up your account’s watchlist, drawings and settings as a file. Import replaces what is in your account.")}</p>
       <div class="set-btns">
         <button type="button" class="btn" id="exportBtn">${L("Exportieren", "Export")}</button>
         <button type="button" class="btn" id="importBtn">${L("Importieren …", "Import …")}</button>
@@ -117,6 +117,7 @@ function renderDrawer() {
       <p id="yahooStatus"></p>
     </section>`;
   showYahooStatus(); // nach jedem Neuaufbau wieder füllen
+  loadUsers();       // Benutzerliste (nur Admin)
 }
 
 async function showYahooStatus() {
@@ -240,13 +241,12 @@ $("drawerBody").addEventListener("change", (e) => {
 
 async function exportData() {
   try {
-    // alles aus dem Browser: Favoriten, Zeichnungen, Einstellungen
-    const data = { app: "watchlist", version: 2, exported: Math.floor(Date.now() / 1000), favorites: state.favs, drawings: readAllDrawings() };
-    data.settings = { ...settings, theme: themeChoice(), scheme: currentScheme(), lang: langPref() };
+    syncPrefs(); // letzte Änderungen an den Einstellungen mitnehmen
+    const data = await api("api/export"); // Favoriten, Zeichnungen und Einstellungen deines Kontos
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${L("watchlist-sicherung", "watchlist-backup")}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `${L("watchlist-sicherung", "watchlist-backup")}-${data.user || ""}-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -263,33 +263,21 @@ async function importData(file) {
   if (!data || data.app !== "watchlist" || !Array.isArray(data.favorites)) return toast(L("Das ist keine Sicherung dieser Watchlist", "This is not a backup of this watchlist"));
   const nd = Object.values(data.drawings || {}).reduce((s, l) => s + (Array.isArray(l) ? l.length : 0), 0);
   const when = new Date((data.exported || 0) * 1000).toLocaleDateString(LOCALE);
-  if (!confirm(L(`Sicherung vom ${when} laden?\n\n${data.favorites.length} Favoriten und ${nd} Zeichnungen ersetzen deine aktuellen Favoriten und Zeichnungen.`,
-    `Load backup from ${when}?\n\n${data.favorites.length} symbols and ${nd} drawings will replace your current watchlist and drawings.`))) return;
+  if (!confirm(L(`Sicherung vom ${when} laden?\n\n${data.favorites.length} Favoriten und ${nd} Zeichnungen ersetzen die Favoriten und Zeichnungen in deinem Konto.`,
+    `Load backup from ${when}?\n\n${data.favorites.length} symbols and ${nd} drawings will replace the watchlist and drawings in your account.`))) return;
+  // Einstellungen: neue Sicherungen haben "prefs" (localStorage-Schlüssel), ältere "settings" (Objekt)
+  let prefs = data.prefs && typeof data.prefs === "object" ? data.prefs : null;
+  if (!prefs && data.settings) {
+    const { theme, scheme, lang, ...rest } = data.settings;
+    prefs = { settings: JSON.stringify(rest) };
+    if (theme && theme !== "system") prefs.theme = theme;
+    if (scheme && scheme !== "blau") prefs.scheme = scheme;
+    if (lang && lang !== "system") prefs.lang = lang;
+  }
   try {
-    // prüfen und in den Browser schreiben (ersetzt die bisherige Liste und alle Zeichnungen)
-    const seen = new Set(), favs = [];
-    for (const it of data.favorites.slice(0, 1000)) {
-      const sym = String(it?.symbol || "").trim().slice(0, 30);
-      if (!/^[A-Za-z0-9.\-=^&]{1,30}$/.test(sym) || seen.has(sym)) continue;
-      seen.add(sym);
-      favs.push({ symbol: sym, name: String(it.name || sym).slice(0, 80), type: String(it.type || "").slice(0, 20), exchange: String(it.exchange || "").slice(0, 40),
-        cls: String(it.cls || "Sonstige").slice(0, 40), sub: String(it.sub || "").slice(0, 40), added: +it.added || Math.floor(Date.now() / 1000) });
-    }
-    const draws = {};
-    for (const [sym, list] of Object.entries(data.drawings && typeof data.drawings === "object" ? data.drawings : {})) {
-      if (Array.isArray(list) && list.length) draws[sym] = list.filter((x) => x && x.id && x.type && Array.isArray(x.points)).slice(0, 300);
-    }
-    writeLocalFavs(favs);
-    localStorage.setItem("drawings", JSON.stringify(draws));
-    const r = { favorites: favs.length, drawings: Object.values(draws).reduce((n, l) => n + l.length, 0) };
-    if (data.settings) {
-      const { theme, scheme, lang, ...s } = data.settings;
-      try { lang && lang !== "system" ? localStorage.setItem("lang", lang) : localStorage.removeItem("lang"); } catch (err) {}
-      store.set("settings", s);
-      try { scheme && SCHEMES[scheme] && scheme !== "blau" ? localStorage.setItem("scheme", scheme) : localStorage.removeItem("scheme"); } catch (err) {}
-      try { theme && theme !== "system" ? localStorage.setItem("theme", theme) : localStorage.removeItem("theme"); } catch (err) {}
-    }
+    const r = await api("api/import", { favorites: data.favorites, drawings: data.drawings || {}, ...(prefs ? { prefs } : {}) });
     toast(L(`Geladen: ${r.favorites} Favoriten, ${r.drawings} Zeichnungen`, `Loaded: ${r.favorites} symbols, ${r.drawings} drawings`));
-    setTimeout(() => location.reload(), 800); // Einstellungen greifen am saubersten nach einem Neuladen
+    try { sessionStorage.removeItem("prefsReload"); } catch (err) {}
+    setTimeout(() => location.reload(), 800); // übernimmt beim Neuladen auch die Einstellungen aus dem Konto
   } catch (err) { toast(L("Import fehlgeschlagen: ", "Import failed: ") + err.message); }
 }

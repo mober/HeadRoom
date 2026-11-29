@@ -16,6 +16,8 @@ async function api(path, body) {
   let data = null;
   try { data = await r.json(); } catch (e) {}
   if (data && typeof data === "object" && !Array.isArray(data)) showCooldown(data.cooldownUntil);
+  // Nicht (mehr) angemeldet → Login zeigen (api/me prüft das beim Start selbst)
+  if (r.status === 401 && !path.startsWith("api/login") && !path.startsWith("api/me") && typeof showLogin === "function") showLogin();
   if (!r.ok) throw new Error(serverMsg((data && data.error) || `HTTP ${r.status}`));
   return data;
 }
@@ -173,80 +175,15 @@ const isFav = (sym) => state.favs.some((f) => f.symbol === sym);
 const favOf = (sym) => state.favs.find((f) => f.symbol === sym);
 
 // ---------------------------------------------------------------- Favoriten
-// Jeder Besucher hat seine eigene Liste im Browser (localStorage "favorites"). Beim ersten Besuch wird sie aus der
-// Vorlage des Servers (GET api/favorites) kopiert. Der Server speichert nichts mehr – die Vorlage bleibt unverändert.
+// Je Benutzer auf dem Server (data/users/<name>/favorites.json); neue Benutzer starten mit der Startliste.
 
-const CLASS_ORDER = ["Indizes", "Aktien", "ETFs & Fonds", "Rohstoffe", "Crypto", "Devisen", "Anleihen", "Futures", "Sonstige"];
-const TYPE_CLASS = { EQUITY: ["Aktien", "Ohne Sektor"], ETF: ["ETFs & Fonds", ""], MUTUALFUND: ["ETFs & Fonds", ""], INDEX: ["Indizes", ""],
-  CRYPTOCURRENCY: ["Crypto", ""], CURRENCY: ["Devisen", ""], FUTURE: ["Futures", ""] };
-const clean = (v, n = 80) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-
-function readLocalFavs() {
-  try { const d = JSON.parse(localStorage.getItem("favorites")); return d && Array.isArray(d.items) ? d.items : null; } catch (e) { return null; }
-}
-function writeLocalFavs(items) {
-  try { localStorage.setItem("favorites", JSON.stringify({ items })); }
-  catch (e) { throw new Error(L("Der Browser lässt kein Speichern zu (privates Fenster?)", "This browser does not allow saving (private window?)")); }
-}
-
-// Dieselben Aktionen wie früher auf dem Server (favorites_action in server.py), jetzt im Browser
-async function favApi(body) {
-  const items = state.favs.map((f) => ({ ...f }));
-  const sym = clean(body.symbol, 30);
-  const idx = items.findIndex((it) => it.symbol === sym);
-  const notIn = () => new Error(L("Titel nicht in der Liste", "Symbol not in watchlist"));
-  switch (body.action) {
-    case "add": {
-      if (!sym) throw new Error(L("Symbol fehlt", "Symbol missing"));
-      if (idx >= 0) break;
-      const type = clean(body.type, 20).toUpperCase(), [dc, ds] = TYPE_CLASS[type] || ["Sonstige", ""];
-      items.push({ symbol: sym, name: clean(body.name) || sym, type, exchange: clean(body.exchange, 40),
-        cls: clean(body.cls, 40) || dc, sub: "sub" in body && body.cls ? clean(body.sub, 40) : ds, added: Math.floor(Date.now() / 1000) });
-      break;
-    }
-    case "remove":
-      if (idx >= 0) items.splice(idx, 1);
-      break;
-    case "regroup":
-      if (idx < 0) throw notIn();
-      items[idx].cls = clean(body.cls, 40) || items[idx].cls;
-      items[idx].sub = clean(body.sub, 40);
-      break;
-    case "move": { // innerhalb derselben Gruppe vor/hinter den Nachbarn
-      if (idx < 0) throw notIn();
-      const it = items[idx], same = items.map((x, i) => i).filter((i) => items[i].cls === it.cls && (items[i].sub || "") === (it.sub || ""));
-      const j = same[same.indexOf(idx) + (body.dir === "up" ? -1 : 1)];
-      if (j != null) [items[idx], items[j]] = [items[j], items[idx]];
-      break;
-    }
-    case "reorder": { // Drag & Drop: vor/hinter einen anderen Titel, dessen Gruppe übernehmen
-      if (idx < 0 || body.target === sym) throw notIn();
-      const [item] = items.splice(idx, 1);
-      const t = items.findIndex((x) => x.symbol === body.target);
-      if (t < 0) throw new Error(L("Ziel nicht in der Liste", "Target not in watchlist"));
-      item.cls = items[t].cls; item.sub = items[t].sub || "";
-      items.splice(t + (body.pos === "after" ? 1 : 0), 0, item);
-      break;
-    }
-    default:
-      throw new Error("Unknown action");
-  }
-  writeLocalFavs(items);
-  return { items, classOrder: CLASS_ORDER };
-}
+const favApi = (body) => api("api/favorites", body);
 
 async function loadFavs() {
-  let items = readLocalFavs();
-  if (!items) {
-    // Erster Besuch: Vorlage vom Server übernehmen und ab jetzt lokal führen
-    items = (await api("api/favorites")).items.map(({ symbol, name, type, exchange, cls, sub, added }) => ({ symbol, name, type, exchange, cls, sub, added }));
-    try { writeLocalFavs(items); } catch (e) {}
-  }
-  setFavs({ items, classOrder: CLASS_ORDER });
+  setFavs(await api("api/favorites"));
 }
 async function resetFavsToTemplate() {
-  try { localStorage.removeItem("favorites"); } catch (e) {}
-  await loadFavs();
+  setFavs(await favApi({ action: "reset" }));
   state.quotes = {};
   refreshQuotes();
 }
@@ -1317,6 +1254,7 @@ syncThemeSwitch();
 // ---------------------------------------------------------------- Start
 
 async function start() {
+  if (!(await ensureAuth())) return; // ohne Anmeldung nur das Login-Fenster (account.js)
   try { await loadFavs(); }
   catch (e) { $("list").innerHTML = `<div style="padding:16px" class="down">${L("Favoriten konnten nicht geladen werden", "Could not load watchlist")}: ${esc(e.message)}</div>`; }
   const m = location.hash.match(/s=([^&]+)/);

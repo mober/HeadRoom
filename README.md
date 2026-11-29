@@ -66,17 +66,21 @@ Zeichnungen gelten je Titel für alle Zeitrahmen und liegen in `data/drawings.js
 ## Aufbau
 
 - `server.py` – HTTP-Server mit Cache; Endpoints `/api/search?q=`, `/api/chart?symbol=&interval=5m|15m|1h|1d|1wk|1mo&ext=1`,
-  `/api/quotes?symbols=a,b` (Kurs, Tagesänderung, 1-Monats-Sparkline), `GET /api/favorites` (nur noch die **Vorlage**
-  für den ersten Besuch). `&cur=EUR` an `/api/chart` und `/api/quotes` rechnet um (`chart_in`, `quote_in`, Wechselkurse
-  `<SRC><DST>=X`, Pence/Cent über `MINOR_CCY`). Einordnung in Gruppen: `classify()`. **POST ist abgeschaltet** (405):
-  Der Server speichert nichts; die alten Aktionen (`/api/favorites`, `/api/drawings`, `/api/import`) gehen nur mit
-  `ALLOW_SERVER_WRITES=1`.
-- **Favoriten und Zeichnungen liegen im Browser jedes Besuchers** (`localStorage.favorites`, `localStorage.drawings`
-  je Symbol). Beim ersten Besuch kopiert `loadFavs()` die Vorlage des Servers; die Aktionen add/remove/regroup/move/reorder
-  macht `favApi()` in app.js. Export/Import (Menü ☰ → Daten) arbeiten nur mit dem Browser, „Startliste wiederherstellen“
-  lädt die Vorlage neu. `start()` läuft erst nach `DOMContentLoaded`, sonst öffnet die App einen Titel, bevor draw.js da ist.
-- `data/favorites.json` – Vorlage/Startliste für neue Besucher (lokal angelegt aus `DEFAULT_FAVS`, nicht im Git).
+  `/api/quotes?symbols=a,b` (Kurs, Tagesänderung, 1-Monats-Sparkline), `/api/live`, `GET/POST /api/favorites`
+  (Aktionen add, remove, regroup, move, reorder, reset), `GET/POST /api/drawings`, `GET /api/export`, `POST /api/import`.
+  `&cur=EUR` an `/api/chart` und `/api/quotes` rechnet um (`chart_in`, `quote_in`, Wechselkurse `<SRC><DST>=X`,
+  Pence/Cent über `MINOR_CCY`). Einordnung in Gruppen: `classify()`.
+- **Benutzerkonten:** Alle `/api/*` außer `/api/login`, `/api/logout`, `/api/me` verlangen eine Anmeldung (Cookie
+  `wl_session`, HttpOnly, SameSite=Lax, 90 Tage; auf dem Server per `X-Forwarded-Proto` auch Secure). Benutzer in
+  `data/users.json` (PBKDF2-SHA256, 200.000 Runden, nie Klartext), Sessions in `data/sessions.json` (nur SHA-256 des Tokens).
+  Beim ersten Start legt der Server **`admin:admin`** an (`mustChange`, Hinweis in der App). Login-Bremse: 5 Fehlversuche
+  je IP in 10 Min. Admins verwalten Benutzer im Menü ☰ (`/api/users`: add, reset, role, delete); jeder ändert sein
+  Passwort selbst (`/api/me/password`, meldet andere Geräte ab).
+- **Daten je Benutzer:** `data/users/<name>/favorites.json`, `drawings.json`, `prefs.json`. Neue Benutzer starten mit
+  der Startliste `data/favorites.json` (aus `DEFAULT_FAVS`). Einstellungen (Sprache, Design, Farbschema, Währung,
+  Chart-Standard, Sortierung …) liegen weiter im localStorage, `web/account.js` gleicht sie nach dem Login mit
+  `/api/me/prefs` ab (Server gewinnt, Änderungen alle 2 s zurück; Liste `SYNC_KEYS`) und löscht sie beim Abmelden vom Gerät.
 - `web/index.html`, `web/app.js`, `web/style.css` – Oberfläche ohne Build-Schritt; `web/osc.js` – RSI 14 und MACD 12/26/9
-  als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/settings.js` – Menü ☰.
+  als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
 
 Kurse je nach Börse bis zu 15 Min. verzögert. Kein Anlagerat.

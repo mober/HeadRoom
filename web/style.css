@@ -679,6 +679,55 @@ kbd {
   text-align: center;
 }
 
+/* ---------- Anmeldung & Konto ---------- */
+.login {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--bg);
+}
+.login-box {
+  width: min(360px, 100%);
+  display: grid;
+  gap: 14px;
+  padding: 28px 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.login-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
+.login-box h1 { font-size: 20px; }
+.login-box label, .set-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.login-box input, .set-form input, .set-form select {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.login-box input:focus, .set-form input:focus { outline: none; border-color: var(--accent); }
+.login-box .btn { padding: 10px; font-size: 14px; font-weight: 600; }
+.login-err { color: var(--down); font-size: 13px; }
+body.logged-out .top, body.logged-out .layout { visibility: hidden; }
+.set-form { display: grid; gap: 8px; margin: 10px 0 6px; }
+.set-form .btn { justify-self: start; }
+.set-sec .warn { color: #f5a623; }
+.btn.small { padding: 3px 8px; font-size: 12px; }
+.btn.danger { color: var(--down); }
+.btn.danger:hover { border-color: var(--down); }
+.btn:disabled { opacity: .5; cursor: default; }
+table.users { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 6px; }
+table.users td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.users td.acts { text-align: right; white-space: nowrap; }
+table.users select { padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--text); font: inherit; font-size: 12px; }
+#acctWarn a { color: inherit; font-weight: 600; }
+
 /* ---------- Mobil ---------- */
 @media (max-width: 760px) {
   .top { padding: 8px 16px; gap: 10px; }

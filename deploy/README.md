@@ -20,18 +20,16 @@ Crypto-Dashboard (`/crypto/`, Port 8000).
 deploy/deploy.sh            # vom Mac, Ziel ist der SSH-Alias "maxheadroom"
 ```
 
-## Login (derzeit aus)
+## Benutzer und Anmeldung
 
-Seit 29.11.2026 ist `/tradingview/` **öffentlich ohne Login** (ausdrücklicher Wunsch). Jeder Besucher hat seine
-eigene Liste und Zeichnungen in seinem Browser; der Server nimmt keine Änderungen an (POST → 405).
+Die App hat eigene Benutzerkonten (seit 29.11.2026); Caddy macht keine Anmeldung mehr. Beim ersten Start legt der
+Server **`admin` / `admin`** an – nach dem ersten Login sofort im Menü ☰ → Konto ändern. Weitere Benutzer legt ein
+Admin im Menü ☰ → Benutzer an. Ohne Anmeldung liefert die App keine Daten.
 
-Login wieder einschalten: im Caddyfile im Block `/tradingview/*` vor `reverse_proxy` die Zeile
-`import /etc/caddy/watchlist-auth.caddy` einfügen, dann im eigenen Terminal das Passwort setzen
-(fragt interaktiv ab, validiert und lädt Caddy neu):
+Passwort vergessen (einziger Admin): auf dem Server `/var/lib/watchlist/users.json` löschen und
+`systemctl restart watchlist` – dann gibt es wieder `admin:admin`. Die Daten der Benutzer bleiben erhalten.
 
-```bash
-ssh -t maxheadroom bash /opt/watchlist/deploy/set-password.sh <benutzername>
-```
+Das Snippet `/etc/caddy/watchlist-auth.caddy` (Basic Auth) wird nicht mehr benutzt.
 
 ## Caddy (von Hand in /etc/caddy/Caddyfile, nie setup.sh des Dashboards ausführen)
 
@@ -46,9 +44,9 @@ Das Frontend nutzt relative Pfade (`api/...`), deshalb reicht `handle_path`.
 
 ## Daten
 
-`/var/lib/watchlist/favorites.json` ist die **Startliste** für neue Besucher (wird beim ersten Besuch in deren Browser
-kopiert). Ändern nur auf dem Server direkt (Datei bearbeiten oder eine Export-Datei per `scp` als favorites.json
-ablegen – Format `{"items": [...], "seeded": true}`). `drawings.json` wird nicht mehr benutzt.
+`/var/lib/watchlist/`: `users.json` (Benutzer, Passwort-Hashes), `sessions.json`, `users/<name>/` (Favoriten,
+Zeichnungen, Einstellungen je Benutzer) und `favorites.json` (Startliste für neue Benutzer). Sicherung je Benutzer
+bequem über Menü ☰ → Daten → Exportieren, oder den ganzen Ordner sichern.
 
 ```bash
 systemctl status watchlist        # läuft?

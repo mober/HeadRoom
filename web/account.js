@@ -1,0 +1,216 @@
+"use strict";
+// Konto: Anmeldung, Einstellungen je Benutzer (Abgleich mit dem Server), Passwort ändern, Benutzerverwaltung (Admin).
+// Die Einstellungen liegen wie bisher im localStorage (die Seite liest sie beim Laden), werden aber nach dem Login
+// mit dem Server abgeglichen: Der Stand des Servers gewinnt, Änderungen gehen alle 2 s zurück an den Server.
+// Nutzt app.js: api, $, esc, L, toast; settings.js: renderDrawer, openDrawer.
+
+const SYNC_KEYS = ["settings", "theme", "scheme", "lang", "listSort", "listGrouped", "filter", "closedGroups", "magnet", "drawColor", "drawHidden"];
+const account = { me: null, lastSent: null, users: null };
+
+function readPrefs() {
+  const out = {};
+  for (const k of SYNC_KEYS) {
+    try { const v = localStorage.getItem(k); if (v != null) out[k] = v; } catch (e) {}
+  }
+  return out;
+}
+const prefsKey = (p) => JSON.stringify(Object.keys(p).sort().map((k) => [k, p[k]]));
+
+// Beim Start: angemeldet? Sonst Login zeigen. Gibt true zurück, wenn die App starten darf.
+async function ensureAuth() {
+  let me;
+  try { me = await api("api/me"); } catch (e) { showLogin(); return false; }
+  account.me = me;
+  let server = {};
+  try { server = (await api("api/me/prefs")).prefs || {}; } catch (e) {}
+  const local = readPrefs();
+  if (Object.keys(server).length && prefsKey(server) !== prefsKey(local)) {
+    for (const k of SYNC_KEYS) {
+      try { k in server ? localStorage.setItem(k, server[k]) : localStorage.removeItem(k); } catch (e) {}
+    }
+    // Sprache, Design und Einstellungen wirken beim Laden der Seite → einmal neu laden (Schutz gegen Schleifen)
+    let again = true;
+    try { again = sessionStorage.getItem("prefsReload") !== prefsKey(server); sessionStorage.setItem("prefsReload", prefsKey(server)); } catch (e) {}
+    if (again) { location.reload(); return false; }
+  }
+  account.lastSent = Object.keys(server).length ? prefsKey(readPrefs()) : null; // neuer Benutzer: aktuellen Stand gleich senden
+  syncPrefs();
+  setInterval(syncPrefs, 2000);
+  addEventListener("pagehide", () => syncPrefs(true));
+  renderAccountWarning();
+  return true;
+}
+
+function syncPrefs(leaving) {
+  if (!account.me) return;
+  const prefs = readPrefs(), key = prefsKey(prefs);
+  if (key === account.lastSent) return;
+  account.lastSent = key;
+  const body = JSON.stringify({ prefs });
+  if (leaving) fetch("api/me/prefs", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true });
+  else api("api/me/prefs", { prefs }).catch(() => { account.lastSent = null; }); // beim nächsten Takt erneut
+}
+
+// ---------------------------------------------------------------- Login
+
+function showLogin() {
+  if (!$("login").hidden) return;
+  $("login").hidden = false;
+  document.body.classList.add("logged-out");
+  setTimeout(() => $("loginForm").querySelector("input").focus(), 50);
+}
+
+$("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target), err = $("loginErr"), btn = e.target.querySelector("button");
+  err.hidden = true;
+  btn.disabled = true;
+  try {
+    await api("api/login", { username: fd.get("username"), password: fd.get("password") });
+    try { sessionStorage.removeItem("prefsReload"); } catch (x) {}
+    location.reload(); // mit den Einstellungen dieses Benutzers neu starten
+  } catch (x) {
+    err.textContent = x.message;
+    err.hidden = false;
+    btn.disabled = false;
+    e.target.querySelector('input[name="password"]').select();
+  }
+});
+
+async function logout() {
+  const prefs = readPrefs();
+  try { await api("api/me/prefs", { prefs }); } catch (e) {} // letzten Stand sichern
+  try { await api("api/logout", {}); } catch (e) {}
+  // Einstellungen vom Gerät nehmen, damit der nächste Benutzer hier nicht die des vorigen erbt
+  for (const k of SYNC_KEYS) { try { localStorage.removeItem(k); } catch (e) {} }
+  try { sessionStorage.removeItem("prefsReload"); } catch (e) {}
+  account.me = null;
+  location.reload();
+}
+
+function renderAccountWarning() {
+  const el = $("acctWarn");
+  if (!el) return;
+  el.hidden = !account.me?.mustChange;
+  el.innerHTML = `⚠ ${L("Du nutzt noch ein Startpasswort. Bitte ändere es:", "You are still using an initial password. Please change it:")} <a href="#" id="acctWarnLink">${L("Menü ☰ → Konto", "Menu ☰ → Account")}</a>`;
+}
+document.addEventListener("click", (e) => {
+  if (e.target.id !== "acctWarnLink") return;
+  e.preventDefault();
+  openDrawer();
+});
+
+// ---------------------------------------------------------------- Abschnitte im Menü (von renderDrawer eingefügt)
+
+function accountSectionsHtml() {
+  const me = account.me;
+  if (!me) return "";
+  const role = me.role === "admin" ? L("Admin", "Admin") : L("Benutzer", "User");
+  let html = `
+    <section class="set-sec">
+      <h3>${L("Konto", "Account")}</h3>
+      <div class="set-row"><span>${L("Angemeldet als", "Signed in as")} <b>${esc(me.user)}</b> · ${role}</span>
+        <button type="button" class="btn" id="logoutBtn">${L("Abmelden", "Sign out")}</button></div>
+      ${me.mustChange ? `<p class="warn">⚠ ${L("Startpasswort – bitte jetzt ändern.", "Initial password – please change it now.")}</p>` : ""}
+      <form class="set-form" id="pwForm" autocomplete="on">
+        <input type="text" name="username" value="${esc(me.user)}" autocomplete="username" hidden>
+        <label>${L("Bisheriges Passwort", "Current password")}<input type="password" name="old" autocomplete="current-password" required></label>
+        <label>${L("Neues Passwort (mind. 6 Zeichen)", "New password (min. 6 characters)")}<input type="password" name="new" autocomplete="new-password" minlength="6" required></label>
+        <label>${L("Neues Passwort wiederholen", "Repeat new password")}<input type="password" name="new2" autocomplete="new-password" minlength="6" required></label>
+        <button type="submit" class="btn primary">${L("Passwort ändern", "Change password")}</button>
+      </form>
+      <p>${L("Deine Favoriten, Zeichnungen und Einstellungen liegen in deinem Konto – auf jedem Gerät gleich, sobald du dich anmeldest.",
+        "Your watchlist, drawings and settings are stored in your account – the same on every device once you sign in.")}</p>
+    </section>`;
+  if (me.role === "admin") {
+    html += `
+    <section class="set-sec">
+      <h3>${L("Benutzer", "Users")}</h3>
+      <div id="userList"><p>${L("Lade …", "Loading …")}</p></div>
+      <form class="set-form" id="addUserForm" autocomplete="off">
+        <strong>${L("Neuen Benutzer anlegen", "Add user")}</strong>
+        <label>${L("Benutzername", "Username")}<input name="username" pattern="[a-zA-Z0-9._\\-]{2,32}" required autocomplete="off"></label>
+        <label>${L("Startpasswort (mind. 6 Zeichen)", "Initial password (min. 6 characters)")}<input name="password" type="text" minlength="6" required autocomplete="off"></label>
+        <label>${L("Rolle", "Role")}<select name="role"><option value="user">${L("Benutzer", "User")}</option><option value="admin">Admin</option></select></label>
+        <button type="submit" class="btn primary">${L("Anlegen", "Add")}</button>
+        <p>${L("Der neue Benutzer startet mit der Startliste und wird beim ersten Login gebeten, sein Passwort zu ändern.",
+          "The new user starts with the starter list and is asked to change the password after the first sign-in.")}</p>
+      </form>
+    </section>`;
+  }
+  return html;
+}
+
+function renderUserList(list) {
+  const el = $("userList");
+  if (!el) return;
+  account.users = list;
+  el.innerHTML = `<table class="users">${list.map((u) => `
+    <tr data-user="${esc(u.username)}">
+      <td><b>${esc(u.username)}</b>${u.username === account.me.user ? ` <span class="muted small">(${L("du", "you")})</span>` : ""}
+        ${u.mustChange ? `<br><span class="muted small">${L("Startpasswort", "initial password")}</span>` : ""}</td>
+      <td><select data-role ${u.username === account.me.user ? "disabled" : ""}>
+        <option value="user"${u.role === "user" ? " selected" : ""}>${L("Benutzer", "User")}</option>
+        <option value="admin"${u.role === "admin" ? " selected" : ""}>Admin</option></select></td>
+      <td class="acts">
+        <button type="button" class="btn small" data-uact="reset" title="${L("Passwort zurücksetzen", "Reset password")}">🔑</button>
+        ${u.username === account.me.user ? "" : `<button type="button" class="btn small danger" data-uact="delete" title="${L("Benutzer löschen", "Delete user")}">✕</button>`}
+      </td>
+    </tr>`).join("")}</table>`;
+}
+
+async function loadUsers() {
+  if (account.me?.role !== "admin" || !$("userList")) return;
+  try { renderUserList((await api("api/users")).users); }
+  catch (e) { $("userList").innerHTML = `<p class="down">${esc(e.message)}</p>`; }
+}
+
+async function userAction(body, okMsg) {
+  try {
+    renderUserList((await api("api/users", body)).users);
+    if (okMsg) toast(okMsg);
+  } catch (e) { toast(e.message); }
+}
+
+$("drawerBody").addEventListener("click", (e) => {
+  if (e.target.id === "logoutBtn") return logout();
+  const b = e.target.closest("[data-uact]");
+  if (!b) return;
+  const name = b.closest("tr").dataset.user;
+  if (b.dataset.uact === "delete") {
+    if (confirm(L(`Benutzer „${name}“ mit allen Favoriten, Zeichnungen und Einstellungen löschen?`, `Delete user “${name}” with all watchlist entries, drawings and settings?`))) {
+      userAction({ action: "delete", username: name }, L(`${name} gelöscht`, `${name} deleted`));
+    }
+  } else if (b.dataset.uact === "reset") {
+    const pw = prompt(L(`Neues Startpasswort für „${name}“ (mind. 6 Zeichen). Er wird beim nächsten Login gebeten, es zu ändern:`,
+      `New initial password for “${name}” (min. 6 characters). They will be asked to change it at next sign-in:`));
+    if (pw) userAction({ action: "reset", username: name, password: pw }, L("Passwort zurückgesetzt, alle Geräte abgemeldet", "Password reset, all devices signed out"));
+  }
+});
+
+$("drawerBody").addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-role]");
+  if (!sel) return;
+  const name = sel.closest("tr").dataset.user;
+  userAction({ action: "role", username: name, role: sel.value }, L(`Rolle von ${name} geändert`, `Role of ${name} changed`));
+});
+
+$("drawerBody").addEventListener("submit", async (e) => {
+  if (e.target.id === "pwForm") {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    if (fd.get("new") !== fd.get("new2")) return toast(L("Die neuen Passwörter stimmen nicht überein", "The new passwords do not match"));
+    try {
+      account.me = await api("api/me/password", { old: fd.get("old"), new: fd.get("new") });
+      toast(L("Passwort geändert – andere Geräte wurden abgemeldet", "Password changed – other devices were signed out"));
+      renderAccountWarning();
+      renderDrawer();
+    } catch (x) { toast(x.message); }
+  } else if (e.target.id === "addUserForm") {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    await userAction({ action: "add", username: String(fd.get("username")).toLowerCase(), password: fd.get("password"), role: fd.get("role") },
+      L(`Benutzer ${String(fd.get("username")).toLowerCase()} angelegt`, `User ${String(fd.get("username")).toLowerCase()} added`));
+    e.target.reset();
+  }
+});

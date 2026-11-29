@@ -486,22 +486,19 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------------------------------------------------------------- Laden & Speichern
-// Zeichnungen liegen im Browser des Besuchers (localStorage "drawings": { Symbol: [Zeichnung, …] }).
-
-function readAllDrawings() {
-  try { const m = JSON.parse(localStorage.getItem("drawings")); return m && typeof m === "object" && !Array.isArray(m) ? m : {}; }
-  catch (e) { return {}; }
-}
+// Zeichnungen je Benutzer auf dem Server (data/users/<name>/drawings.json), je Titel.
 
 function save() {
-  const all = readAllDrawings();
-  const items = draw.items.map((d) => ({ ...d, points: d.points.map((p) => ({ t: p.t, p: p.p })) }));
-  if (items.length) all[draw.symbol] = items; else delete all[draw.symbol];
-  try { localStorage.setItem("drawings", JSON.stringify(all)); }
-  catch (e) { toast(L("Zeichnung nicht gespeichert: Der Browser lässt kein Speichern zu", "Drawing not saved: this browser does not allow saving")); }
+  const sym = draw.symbol, items = draw.items.map((d) => ({ ...d, points: d.points.map((p) => ({ t: p.t, p: p.p })) }));
+  clearTimeout(draw.saveTimer);
+  draw.payload = JSON.stringify({ symbol: sym, drawings: items });
+  draw.flush = () => api("api/drawings", { symbol: sym, drawings: items })
+    .catch((e) => toast(L("Zeichnung nicht gespeichert: ", "Drawing not saved: ") + e.message));
+  draw.saveTimer = setTimeout(() => { const f = draw.flush; draw.flush = null; if (f) f(); }, 400);
 }
 
-function drawSymbol(sym) {
+async function drawSymbol(sym) {
+  if (draw.flush) { clearTimeout(draw.saveTimer); const f = draw.flush; draw.flush = null; f(); } // offene Änderung des vorigen Titels
   if (!draw.ready) {
     draw.ready = true;
     renderBar();
@@ -510,12 +507,24 @@ function drawSymbol(sym) {
     requestAnimationFrame(loop);
   }
   draw.symbol = sym;
-  const list = readAllDrawings()[sym];
-  draw.items = Array.isArray(list) ? list.filter((x) => x && x.id && x.type && Array.isArray(x.points)) : [];
+  draw.items = [];
   draw.sel = null;
   hist.undo = []; hist.redo = []; // Verlauf gilt je Titel
   syncHistButtons();
   if (draw.tool !== "cursor") setTool("cursor");
   renderProps();
   redraw();
+  try {
+    const d = await api("api/drawings?symbol=" + encodeURIComponent(sym));
+    if (draw.symbol !== sym) return;
+    draw.items = d.drawings || [];
+    redraw();
+  } catch (e) { /* ohne Zeichnungen weiter */ }
 }
+
+// Beim Schließen noch nicht gesendete Änderungen mitgeben (keepalive überlebt das Entladen der Seite)
+window.addEventListener("pagehide", () => {
+  if (!draw.flush) return;
+  fetch("api/drawings", { method: "POST", headers: { "Content-Type": "application/json" }, body: draw.payload, keepalive: true });
+  draw.flush = null;
+});

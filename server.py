@@ -12,9 +12,13 @@ die Favoriten liegen in data/favorites.json.
 import argparse
 import bisect
 import collections
+import hashlib
+import hmac
+import http.cookies
 import json
 import os
 import re
+import secrets
 import tempfile
 import threading
 import time
@@ -612,7 +616,7 @@ def quotes(symbols, cur=""):
 
 # ---------------------------------------------------------------- Favoriten
 
-fav_lock = threading.Lock()
+fav_lock = threading.RLock()  # RLock: favorites_action → load_favs → template_items
 
 # Standardliste, die einmalig beim ersten Start eingetragen wird (Flag "seeded" in favorites.json).
 # Danach gehört die Liste dir: Löschst du alles, erscheinen wieder die Vorschläge statt der Standardliste.
@@ -659,39 +663,259 @@ def default_items():
             for s, n, t, c, sub in DEFAULT_FAVS]
 
 
-def load_favs():
+# ---------------------------------------------------------------- Dateien
+
+def read_json(path, default):
     try:
-        with open(FAV_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-        if not (isinstance(data, dict) and isinstance(data.get("items"), list)):
-            data = {"items": []}
-    except FileNotFoundError:
-        data = {"items": []}
-    if not data.get("seeded"):
-        have = {it["symbol"] for it in data["items"]}
-        data["items"] = [it for it in default_items() if it["symbol"] not in have] + data["items"]
-        data["seeded"] = True
-        save_favs(data)
-    return data
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return default
 
 
-def save_favs(data):
-    os.makedirs(DATA, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=DATA, suffix=".tmp")
+def write_json(path, data):
+    """Atomar schreiben (erst Temp-Datei, dann umbenennen), damit nie eine halbe Datei entsteht."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, FAV_FILE)
+    os.replace(tmp, path)
 
 
 def clean_text(v, limit=80):
     return re.sub(r"\s+", " ", str(v or "")).strip()[:limit]
 
 
-def favorites_action(body):
+def template_items():
+    """Startliste für neue Benutzer: data/favorites.json (beim ersten Mal aus DEFAULT_FAVS angelegt)."""
+    with fav_lock:
+        data = read_json(FAV_FILE, {"items": []})
+        if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+            data = {"items": []}
+        if not data.get("seeded"):
+            have = {it["symbol"] for it in data["items"]}
+            data["items"] = [it for it in default_items() if it["symbol"] not in have] + data["items"]
+            data["seeded"] = True
+            write_json(FAV_FILE, data)
+        return [dict(it) for it in data["items"]]
+
+
+# ---------------------------------------------------------------- Benutzer & Sessions
+# users.json: Benutzer mit PBKDF2-Hash (nie das Passwort selbst), Rolle admin/user.
+# sessions.json: SHA-256 des Session-Tokens (das Token selbst steht nur im Cookie des Browsers).
+
+USERS_FILE = os.path.join(DATA, "users.json")
+SESSIONS_FILE = os.path.join(DATA, "sessions.json")
+USER_RE = re.compile(r"^[a-z0-9._-]{2,32}$")
+PBKDF2_ITER = 200_000
+SESSION_DAYS = 90
+MIN_PW = 6
+COOKIE = "wl_session"
+auth_lock = threading.Lock()
+
+
+def hash_pw(pw, salt=None, iterations=PBKDF2_ITER):
+    salt = salt or secrets.token_hex(16)
+    return salt, hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt), iterations).hex()
+
+
+def load_users():
+    """Benutzerliste; fehlt sie, wird der Start-Admin admin:admin angelegt (muss Passwort ändern)."""
+    users = read_json(USERS_FILE, None)
+    if not isinstance(users, dict) or not isinstance(users.get("users"), dict):
+        salt, h = hash_pw("admin")
+        users = {"users": {"admin": {"salt": salt, "hash": h, "iter": PBKDF2_ITER, "role": "admin",
+                                     "created": int(time.time()), "mustChange": True}}}
+        write_json(USERS_FILE, users)
+        print("Benutzer admin:admin angelegt – Passwort bitte im Menü ändern", flush=True)
+    return users
+
+
+def verify_pw(u, pw):
+    _, h = hash_pw(pw, u["salt"], u.get("iter", PBKDF2_ITER))
+    return hmac.compare_digest(h, u["hash"])
+
+
+def check_new_pw(pw):
+    if not isinstance(pw, str) or len(pw) < MIN_PW:
+        raise ValueError(f"Passwort zu kurz (mindestens {MIN_PW} Zeichen)")
+    if len(pw) > 200:
+        raise ValueError("Passwort zu lang")
+
+
+def token_key(token):
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def new_session(user):
+    token = secrets.token_urlsafe(32)
+    with auth_lock:
+        sessions = read_json(SESSIONS_FILE, {})
+        now = time.time()
+        sessions = {k: v for k, v in sessions.items() if v.get("exp", 0) > now}  # abgelaufene aufräumen
+        sessions[token_key(token)] = {"user": user, "exp": now + SESSION_DAYS * 86400, "created": int(now)}
+        write_json(SESSIONS_FILE, sessions)
+    return token
+
+
+def session_user(token):
+    if not token:
+        return None
+    with auth_lock:
+        s = read_json(SESSIONS_FILE, {}).get(token_key(token))
+        if not s or s.get("exp", 0) < time.time():
+            return None
+        return s["user"] if s["user"] in load_users()["users"] else None
+
+
+def end_sessions(token=None, user=None, keep=None):
+    """Eine Session (token) oder alle eines Benutzers beenden (außer keep)."""
+    with auth_lock:
+        sessions = read_json(SESSIONS_FILE, {})
+        keep_key = token_key(keep) if keep else None
+        if token:
+            sessions.pop(token_key(token), None)
+        if user:
+            sessions = {k: v for k, v in sessions.items() if v.get("user") != user or k == keep_key}
+        write_json(SESSIONS_FILE, sessions)
+
+
+class LoginThrottle:
+    """Höchstens 5 Fehlversuche je IP in 10 Minuten, danach warten (gegen Durchprobieren von Passwörtern)."""
+
+    def __init__(self, limit=5, window=600):
+        self.limit, self.window = limit, window
+        self.fails = collections.defaultdict(collections.deque)
+        self.lock = threading.Lock()
+
+    def wait(self, ip):
+        with self.lock:
+            q, now = self.fails[ip], time.time()
+            while q and q[0] < now - self.window:
+                q.popleft()
+            return int(q[0] + self.window - now) + 1 if len(q) >= self.limit else 0
+
+    def fail(self, ip):
+        with self.lock:
+            self.fails[ip].append(time.time())
+
+    def ok(self, ip):
+        with self.lock:
+            self.fails.pop(ip, None)
+
+
+throttle = LoginThrottle()
+
+
+def login(username, password, ip):
+    wait = throttle.wait(ip)
+    if wait:
+        raise PermissionError(f"Zu viele Fehlversuche – bitte in {max(1, wait // 60)} Min. erneut versuchen")
+    name = clean_text(username, 40).lower()
+    u = load_users()["users"].get(name)
+    if not u or not verify_pw(u, str(password or "")):
+        throttle.fail(ip)
+        raise PermissionError("Benutzername oder Passwort falsch")
+    throttle.ok(ip)
+    return name, new_session(name)
+
+
+def me_payload(user):
+    u = load_users()["users"][user]
+    return {"user": user, "role": u.get("role", "user"), "mustChange": bool(u.get("mustChange"))}
+
+
+def change_password(user, old, new, keep_token):
+    with auth_lock:
+        users = load_users()
+        u = users["users"][user]
+        if not verify_pw(u, str(old or "")):
+            raise PermissionError("Bisheriges Passwort falsch")
+        check_new_pw(new)
+        u["salt"], u["hash"] = hash_pw(new)
+        u["iter"], u["mustChange"] = PBKDF2_ITER, False
+        write_json(USERS_FILE, users)
+    end_sessions(user=user, keep=keep_token)  # andere Geräte abmelden
+    return me_payload(user)
+
+
+def users_list():
+    return {"users": [{"username": n, "role": u.get("role", "user"), "created": u.get("created"),
+                       "mustChange": bool(u.get("mustChange"))} for n, u in sorted(load_users()["users"].items())]}
+
+
+def users_action(body, admin):
+    """Benutzerverwaltung für Admins: add, reset (Passwort), role, delete."""
+    action = body.get("action")
+    name = clean_text(body.get("username"), 40).lower()
+    with auth_lock:
+        users = load_users()
+        all_users = users["users"]
+        if action == "add":
+            if not USER_RE.match(name):
+                raise ValueError("Benutzername: 2–32 Zeichen, nur a–z, 0–9, Punkt, Strich, Unterstrich")
+            if name in all_users:
+                raise ValueError("Benutzer gibt es schon")
+            check_new_pw(body.get("password"))
+            salt, h = hash_pw(body["password"])
+            all_users[name] = {"salt": salt, "hash": h, "iter": PBKDF2_ITER, "role": "admin" if body.get("role") == "admin" else "user",
+                               "created": int(time.time()), "mustChange": True}
+        elif name not in all_users:
+            raise ValueError("Benutzer nicht gefunden")
+        elif action == "reset":
+            check_new_pw(body.get("password"))
+            u = all_users[name]
+            u["salt"], u["hash"] = hash_pw(body["password"])
+            u["iter"], u["mustChange"] = PBKDF2_ITER, True
+        elif action == "role":
+            if name == admin:
+                raise ValueError("Die eigene Rolle kann man nicht ändern")
+            all_users[name]["role"] = "admin" if body.get("role") == "admin" else "user"
+        elif action == "delete":
+            if name == admin:
+                raise ValueError("Den eigenen Benutzer kann man nicht löschen")
+            del all_users[name]
+        else:
+            raise ValueError("Unbekannte Aktion")
+        write_json(USERS_FILE, users)
+    if action in ("reset", "delete"):
+        end_sessions(user=name)
+    if action == "delete":
+        import shutil
+        shutil.rmtree(user_dir(name), ignore_errors=True)
+    return users_list()
+
+
+# ---------------------------------------------------------------- Daten je Benutzer
+# data/users/<name>/favorites.json, drawings.json, prefs.json
+
+def user_dir(user):
+    return os.path.join(DATA, "users", user)
+
+
+def load_favs(user):
+    path = os.path.join(user_dir(user), "favorites.json")
+    data = read_json(path, None)
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        data = {"items": template_items()}  # erster Besuch: Startliste übernehmen
+        write_json(path, data)
+    return data
+
+
+def save_favs(user, data):
+    write_json(os.path.join(user_dir(user), "favorites.json"), data)
+
+
+def favorites_payload(items):
+    return {"items": items, "classOrder": CLASS_ORDER}
+
+
+def favorites_action(body, user):
     action = body.get("action")
     symbol = clean_text(body.get("symbol"), 30)
     with fav_lock:
-        data = load_favs()
+        data = load_favs(user)
         items = data["items"]
         idx = next((i for i, it in enumerate(items) if it["symbol"] == symbol), None)
         if action == "add":
@@ -740,33 +964,23 @@ def favorites_action(body):
                 raise ValueError("Ziel nicht in der Liste")
             item["cls"], item["sub"] = items[t]["cls"], items[t].get("sub", "")
             items.insert(t + (1 if body.get("pos") == "after" else 0), item)
+        elif action == "reset":
+            data["items"] = items = template_items()  # Startliste wiederherstellen
         else:
             raise ValueError("Unbekannte Aktion")
-        save_favs(data)
-        return favorites_payload(data)
+        save_favs(user, data)
+        return favorites_payload(items)
 
 
-def favorites_payload(data=None):
-    data = data or load_favs()
-    return {"items": data["items"], "classOrder": CLASS_ORDER}
-
-
-# ---------------------------------------------------------------- Zeichnungen
-
-DRAW_FILE = os.path.join(DATA, "drawings.json")
 DRAW_TYPES = {"trend": 2, "ray": 2, "hline": 1, "vline": 1, "rect": 2, "fib": 2, "measure": 2, "text": 1}
 DRAW_MAX = 300           # Zeichnungen je Titel
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 draw_lock = threading.Lock()
 
 
-def load_drawings():
-    try:
-        with open(DRAW_FILE, encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except FileNotFoundError:
-        return {}
+def load_drawings(user):
+    data = read_json(os.path.join(user_dir(user), "drawings.json"), {})
+    return data if isinstance(data, dict) else {}
 
 
 def clean_drawing(d):
@@ -789,33 +1003,56 @@ def clean_drawing(d):
     return out
 
 
-def save_drawings(symbol, drawings):
+def save_drawings(user, symbol, drawings):
     if not isinstance(drawings, list) or len(drawings) > DRAW_MAX:
         raise ValueError("Zu viele Zeichnungen")
     clean = [clean_drawing(d) for d in drawings]
     with draw_lock:
-        data = load_drawings()
+        data = load_drawings(user)
         if clean:
             data[symbol] = clean
         else:
             data.pop(symbol, None)
-        os.makedirs(DATA, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=DATA, suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False)
-        os.replace(tmp, DRAW_FILE)
+        write_json(os.path.join(user_dir(user), "drawings.json"), data)
     return {"symbol": symbol, "drawings": clean}
 
 
-# ---------------------------------------------------------------- Export / Import
-
-def export_all():
-    return {"app": "watchlist", "version": 1, "exported": int(time.time()),
-            "favorites": load_favs()["items"], "drawings": load_drawings()}
+# Einstellungen (Sprache, Design, Währung, Chart-Standard …) als Schlüssel → Text, so wie im localStorage des Browsers
+PREF_KEY_RE = re.compile(r"^[A-Za-z]{1,30}$")
+prefs_lock = threading.Lock()
 
 
-def import_all(body):
-    """Ersetzt Favoriten und Zeichnungen durch den Inhalt einer Exportdatei (vorher alles prüfen, dann schreiben)."""
+def load_prefs(user):
+    data = read_json(os.path.join(user_dir(user), "prefs.json"), {})
+    return data if isinstance(data, dict) else {}
+
+
+def clean_prefs(prefs):
+    if not isinstance(prefs, dict) or len(prefs) > 50:
+        raise ValueError("Ungültige Einstellungen")
+    out = {}
+    for k, v in prefs.items():
+        if PREF_KEY_RE.match(str(k)) and isinstance(v, str) and len(v) <= 20000:
+            out[k] = v
+    return out
+
+
+def save_prefs(user, prefs):
+    clean = clean_prefs(prefs)
+    with prefs_lock:
+        write_json(os.path.join(user_dir(user), "prefs.json"), clean)
+    return {"prefs": clean}
+
+
+# ---------------------------------------------------------------- Export / Import (je Benutzer)
+
+def export_all(user):
+    return {"app": "watchlist", "version": 3, "exported": int(time.time()), "user": user,
+            "favorites": load_favs(user)["items"], "drawings": load_drawings(user), "prefs": load_prefs(user)}
+
+
+def import_all(body, user):
+    """Ersetzt Favoriten, Zeichnungen (und Einstellungen, falls enthalten) durch den Inhalt einer Exportdatei."""
     favs = body.get("favorites")
     draws = body.get("drawings") or {}
     if not isinstance(favs, list) or not isinstance(draws, dict):
@@ -832,16 +1069,15 @@ def import_all(body):
     clean_draws = {}
     for sym, lst in list(draws.items())[:2000]:
         if SYMBOL_RE.match(str(sym)) and isinstance(lst, list) and lst:
-            clean_draws[sym] = [clean_drawing(d) for d in lst[:DRAW_MAX]]
+            clean_draws[sym] = [clean_drawing(d) for d in lst[:DRAW_MAX] if isinstance(d, dict) and d.get("type") in DRAW_TYPES]
+    prefs = clean_prefs(body["prefs"]) if isinstance(body.get("prefs"), dict) else None
     with fav_lock:
-        save_favs({"items": items, "seeded": True})
+        save_favs(user, {"items": items})
     with draw_lock:
-        os.makedirs(DATA, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=DATA, suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(clean_draws, f, ensure_ascii=False)
-        os.replace(tmp, DRAW_FILE)
-    return {"favorites": len(items), "drawings": sum(len(v) for v in clean_draws.values())}
+        write_json(os.path.join(user_dir(user), "drawings.json"), clean_draws)
+    if prefs is not None:
+        save_prefs(user, prefs)
+    return {"favorites": len(items), "drawings": sum(len(v) for v in clean_draws.values()), "prefs": prefs is not None}
 
 
 # ---------------------------------------------------------------- HTTP
@@ -851,6 +1087,7 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".ico": "image/x-icon", ".json": "application/json"}
 
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9.\-=^&]{1,30}$")
+PUBLIC_API = {"/api/login", "/api/logout", "/api/me"}  # ohne Anmeldung erreichbar
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -860,7 +1097,25 @@ class Handler(BaseHTTPRequestHandler):
         if args and str(args[1]) not in ("200", "304"):
             super().log_message(fmt, *args)
 
-    def send_json(self, obj, status=200):
+    # --- Anmeldung
+    def token(self):
+        c = http.cookies.SimpleCookie()
+        try:
+            c.load(self.headers.get("Cookie", ""))
+        except http.cookies.CookieError:
+            return None
+        return c[COOKIE].value if COOKIE in c else None
+
+    def client_ip(self):
+        # Caddy davor setzt X-Forwarded-For; die App lauscht nur auf 127.0.0.1, der Header ist also vertrauenswürdig
+        return (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+
+    def cookie_header(self, token, max_age):
+        # Ohne Path gilt das Cookie für .../api/* (Verzeichnis der Login-Anfrage) – lokal /api, online /tradingview/api
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        return f"{COOKIE}={token}; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+
+    def send_json(self, obj, status=200, headers=()):
         if isinstance(obj, dict) and self.path.startswith("/api/"):
             st = guard.status()
             if st["cooldownUntil"]:
@@ -870,13 +1125,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for k, v in headers:
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
+        if not url.path.startswith("/api/"):
+            return self.serve_static(url.path)
         qs = urllib.parse.parse_qs(url.query)
         arg = lambda k, d="": (qs.get(k) or [d])[0]
+        user = session_user(self.token())
+        if url.path == "/api/me":
+            return self.send_json(me_payload(user)) if user else self.send_json({"error": "Nicht angemeldet"}, 401)
+        if not user:
+            return self.send_json({"error": "Nicht angemeldet"}, 401)
         try:
             if url.path == "/api/search":
                 q = clean_text(arg("q"), 60)
@@ -892,7 +1156,7 @@ class Handler(BaseHTTPRequestHandler):
                 cur = arg("cur").upper()
                 return self.send_json(quotes(syms, cur if CCY_RE.match(cur) else ""))
             if url.path == "/api/favorites":
-                return self.send_json(favorites_payload())
+                return self.send_json(favorites_payload(load_favs(user)["items"]))
             if url.path == "/api/status":
                 return self.send_json(guard.status())
             if url.path == "/api/live":
@@ -901,27 +1165,25 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "Ungültiges Symbol"}, 400)
                 return self.send_json(live_in(sym, cur if CCY_RE.match(cur) else ""))
             if url.path == "/api/export":
-                return self.send_json(export_all())
+                return self.send_json(export_all(user))
             if url.path == "/api/drawings":
                 sym = arg("symbol")
                 if not SYMBOL_RE.match(sym):
                     return self.send_json({"error": "Ungültiges Symbol"}, 400)
-                return self.send_json({"symbol": sym, "drawings": load_drawings().get(sym, [])})
+                return self.send_json({"symbol": sym, "drawings": load_drawings(user).get(sym, [])})
+            if url.path == "/api/me/prefs":
+                return self.send_json({"prefs": load_prefs(user)})
+            if url.path == "/api/users":
+                if me_payload(user)["role"] != "admin":
+                    return self.send_json({"error": "Nur für Admins"}, 403)
+                return self.send_json(users_list())
         except UpstreamError as e:
             return self.send_json({"error": str(e)}, 502)
-        return self.serve_static(url.path)
+        return self.send_json({"error": "Nicht gefunden"}, 404)
 
     def do_POST(self):
-        # Favoriten und Zeichnungen liegen seit 29.11.2026 im Browser jedes Besuchers. Der Server speichert nichts
-        # mehr; favorites.json ist nur noch die Vorlage für den ersten Besuch (GET /api/favorites) und lässt sich
-        # von außen nicht überschreiben. Die Aktionen unten bleiben für den Fall, dass das wieder gebraucht wird
-        # (dann ALLOW_SERVER_WRITES=1 setzen).
-        if os.environ.get("ALLOW_SERVER_WRITES") != "1":
-            return self.send_json({"error": "Speichern auf dem Server ist abgeschaltet"}, 405)
         url = urllib.parse.urlparse(self.path)
-        if url.path not in ("/api/favorites", "/api/drawings", "/api/import"):
-            return self.send_json({"error": "Nicht gefunden"}, 404)
-        # Nur JSON annehmen, damit fremde Webseiten per Formular nichts ändern können
+        # Nur JSON annehmen: fremde Webseiten können per Formular kein JSON schicken (Schutz vor CSRF)
         if not self.headers.get("Content-Type", "").startswith("application/json"):
             return self.send_json({"error": "Nur application/json"}, 415)
         try:
@@ -929,14 +1191,37 @@ class Handler(BaseHTTPRequestHandler):
             if length > (20_000_000 if url.path == "/api/import" else 500_000):
                 return self.send_json({"error": "Anfrage zu groß"}, 413)
             body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("Ungültige Anfrage")
+            if url.path == "/api/login":
+                name, token = login(body.get("username"), body.get("password"), self.client_ip())
+                return self.send_json(me_payload(name), headers=[("Set-Cookie", self.cookie_header(token, SESSION_DAYS * 86400))])
+            if url.path == "/api/logout":
+                end_sessions(token=self.token()) if self.token() else None
+                return self.send_json({"ok": True}, headers=[("Set-Cookie", self.cookie_header("", 0))])
+            user = session_user(self.token())
+            if not user:
+                return self.send_json({"error": "Nicht angemeldet"}, 401)
+            if url.path == "/api/me/password":
+                return self.send_json(change_password(user, body.get("old"), body.get("new"), self.token()))
+            if url.path == "/api/me/prefs":
+                return self.send_json(save_prefs(user, body.get("prefs")))
+            if url.path == "/api/users":
+                if me_payload(user)["role"] != "admin":
+                    return self.send_json({"error": "Nur für Admins"}, 403)
+                return self.send_json(users_action(body, user))
             if url.path == "/api/import":
-                return self.send_json(import_all(body))
+                return self.send_json(import_all(body, user))
             if url.path == "/api/drawings":
                 sym = str(body.get("symbol", ""))
                 if not SYMBOL_RE.match(sym):
                     raise ValueError("Ungültiges Symbol")
-                return self.send_json(save_drawings(sym, body.get("drawings")))
-            return self.send_json(favorites_action(body))
+                return self.send_json(save_drawings(user, sym, body.get("drawings")))
+            if url.path == "/api/favorites":
+                return self.send_json(favorites_action(body, user))
+            return self.send_json({"error": "Nicht gefunden"}, 404)
+        except PermissionError as e:
+            return self.send_json({"error": str(e)}, 403 if url.path != "/api/login" else 401)
         except (ValueError, KeyError, TypeError) as e:
             return self.send_json({"error": str(e)}, 400)
 
@@ -962,6 +1247,7 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
+    load_users()  # legt beim ersten Start admin:admin an
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     url = f"http://localhost:{args.port}"
     print(f"Watchlist läuft auf {url}  (Beenden mit Strg+C)")

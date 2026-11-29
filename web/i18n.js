@@ -62,6 +62,9 @@ const STATIC_EN = {
   "Kurse von Yahoo Finance, je nach Börse bis zu 15 Min. verzögert. Kein Anlagerat.":
     "Prices from Yahoo Finance, delayed up to 15 min depending on the exchange. Not investment advice.",
   "Einstellungen": "Settings",
+  "Anmelden": "Sign in",
+  "Benutzername": "Username",
+  "Passwort": "Password",
   "Menü schließen": "Close menu",
   "Schließen (Esc)": "Close (Esc)",
 };
@@ -89,7 +92,20 @@ const SERVER_EN = [
   [/^Anfrage zu groß$/, "Request too large"],
   [/^Nicht gefunden$/, "Not found"],
   [/^Sammelabfrage fehlgeschlagen$/, "Batch request failed"],
-  [/^Speichern auf dem Server ist abgeschaltet$/, "Saving on the server is disabled"],
+  [/^Nicht angemeldet$/, "Not signed in"],
+  [/^Benutzername oder Passwort falsch$/, "Wrong username or password"],
+  [/^Zu viele Fehlversuche – bitte in (\d+) Min\. erneut versuchen$/, "Too many failed attempts – please try again in $1 min"],
+  [/^Bisheriges Passwort falsch$/, "Current password is wrong"],
+  [/^Passwort zu kurz \(mindestens (\d+) Zeichen\)$/, "Password too short (at least $1 characters)"],
+  [/^Passwort zu lang$/, "Password too long"],
+  [/^Benutzername: 2–32 Zeichen, nur a–z, 0–9, Punkt, Strich, Unterstrich$/, "Username: 2–32 characters, only a–z, 0–9, dot, dash, underscore"],
+  [/^Benutzer gibt es schon$/, "User already exists"],
+  [/^Benutzer nicht gefunden$/, "User not found"],
+  [/^Die eigene Rolle kann man nicht ändern$/, "You cannot change your own role"],
+  [/^Den eigenen Benutzer kann man nicht löschen$/, "You cannot delete your own user"],
+  [/^Nur für Admins$/, "Admins only"],
+  [/^Ungültige Einstellungen$/, "Invalid settings"],
+  [/^Ungültige Anfrage$/, "Invalid request"],
 ];
 function serverMsg(msg) {
   if (LANG === "de" || !msg) return msg;
