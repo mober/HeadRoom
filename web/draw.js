@@ -323,7 +323,7 @@ $("drawBar").addEventListener("click", (e) => {
   if (b.id === "dHide") { draw.hidden = !draw.hidden; store.set("drawHidden", draw.hidden); if (draw.hidden) draw.sel = null; renderBar(); renderProps(); redraw(); }
   if (b.id === "dClear") {
     if (!draw.items.length) return toast(L("Keine Zeichnungen vorhanden", "No drawings"));
-    if (!confirm(L(`Alle ${draw.items.length} Zeichnungen für ${draw.symbol} löschen?`, `Delete all ${draw.items.length} drawings for ${draw.symbol}?`))) return;
+    if (!confirm(L(`Alle ${draw.items.length} Zeichnungen für ${dsym(draw.symbol)} löschen?`, `Delete all ${draw.items.length} drawings for ${dsym(draw.symbol)}?`))) return;
     remember();
     draw.items = []; draw.sel = null; renderProps(); redraw(); save();
   }

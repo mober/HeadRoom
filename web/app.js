@@ -162,6 +162,9 @@ const STARTERS = [
 const TYPE_LABEL = { EQUITY: L("Aktie", "Stock"), ETF: "ETF", MUTUALFUND: L("Fonds", "Fund"), INDEX: "Index", FUTURE: "Future", CRYPTOCURRENCY: "Crypto", CURRENCY: L("Devisen", "Currency") };
 const typeLabel = (type, fallback) => TYPE_LABEL[type] || fallback || type;
 
+// Anzeige-Kürzel: Yahoo setzt vor Indizes ein "^" (^GSPC, ^NDX) – nur für die Abfrage nötig, nicht für die Anzeige
+const dsym = (sym) => String(sym || "").replace(/^\^/, "");
+
 const isFav = (sym) => state.favs.some((f) => f.symbol === sym);
 const favOf = (sym) => state.favs.find((f) => f.symbol === sym);
 
@@ -235,11 +238,11 @@ function rowHtml(f) {
   const sel = state.current && state.current.symbol === f.symbol ? " sel" : "";
   const sparkUp = q.spark && q.spark.length > 1 ? q.spark[q.spark.length - 1] >= q.spark[0] : true;
   return `<div class="row${sel}" data-sym="${esc(f.symbol)}" role="button" tabindex="0"${canDrag() ? ' draggable="true"' : ""}>
-      <div style="min-width:0"><div class="sym">${esc(f.symbol)}</div><div class="nm">${esc(dname(f.name))}</div></div>
+      <div style="min-width:0"><div class="sym">${esc(dsym(f.symbol))}</div><div class="nm">${esc(dname(f.name))}</div></div>
       <div title="${L("Verlauf 1 Monat", "1-month trend")}">${sparkSvg(q.spark, sparkUp)}</div>
       <div class="vals num"><div class="px">${q.error ? '<span class="muted">–</span>' : price(q.price, f.type)}</div>
         <div class="ch ${tone(q.changePct)}">${pct(q.changePct)}</div></div>
-      <button class="more" type="button" data-more="${esc(f.symbol)}" aria-label="${L("Optionen für", "Options for")} ${esc(f.symbol)}">⋯</button>
+      <button class="more" type="button" data-more="${esc(f.symbol)}" aria-label="${L("Optionen für", "Options for")} ${esc(dsym(f.symbol))}">⋯</button>
     </div>`;
 }
 
@@ -431,7 +434,7 @@ function openRegroup(sym, anchor) {
   const subs = [...new Set(state.favs.map((x) => x.sub).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
   const m = $("menu");
   m.innerHTML = `<form id="regroup">
-      <strong>${esc(f.symbol)}</strong>
+      <strong>${esc(dsym(f.symbol))}</strong>
       <label>${L("Assetklasse", "Asset class")}
         <input name="cls" list="clsList" value="${esc(f.cls)}" required maxlength="40"></label>
       <label>${L("Untergruppe / Sektor (leer = keine)", "Subgroup / sector (empty = none)")}
@@ -526,7 +529,7 @@ function renderResults(q) {
     const add = L("Zu Favoriten", "Add to watchlist"), rem = L("Aus Favoriten entfernen", "Remove from watchlist");
     return `<div class="res${i === active ? " active" : ""}" data-i="${i}" role="option" aria-selected="${i === active}">
         <button class="star${fav ? " on" : ""}" type="button" data-fav="${i}" aria-label="${fav ? rem : add}" title="${fav ? rem : add + " (" + esc(group) + ")"}">${fav ? "★" : "☆"}</button>
-        <span class="sym">${esc(r.symbol)}</span>
+        <span class="sym">${esc(dsym(r.symbol))}</span>
         <span class="nm">${esc(r.name)}</span>
         <span class="where"><span class="badge">${esc(typeLabel(r.type, r.typeLabel))}</span> <span class="muted small">${esc(r.exchange)}</span></span>
       </div>`;
@@ -964,12 +967,12 @@ function renderHead() {
   $("vName").textContent = dname(cur.name) || cur.symbol;
   const group = favOf(cur.symbol) || cur;
   const ccyInfo = d?.origCurrency ? `${d.origCurrency} → ${ccy}` : d?.fxError ? `${ccy} ${L("(keine Umrechnung möglich)", "(conversion unavailable)")}` : ccy;
-  const bits = [cur.symbol, d?.exchange || cur.exchange, group.cls ? grp(group.cls) + (group.sub ? " · " + grp(group.sub) : "") : "", ccyInfo].filter(Boolean);
+  const bits = [dsym(cur.symbol), d?.exchange || cur.exchange, group.cls ? grp(group.cls) + (group.sub ? " · " + grp(group.sub) : "") : "", ccyInfo].filter(Boolean);
   $("vMeta").textContent = bits.join(" · ");
   $("vPrice").innerHTML = `<span class="num">${money(px, ccy, cur.type)}</span>`;
   $("vChange").innerHTML = `<span class="num ${tone(ch)}">${pct(ch)}</span> <span class="muted small">${L("heute", "today")}</span>`;
   $("vState").innerHTML = marketStatus(d);
-  document.title = `${cur.symbol} ${price(px, cur.type)} · Watchlist`;
+  document.title = `${dsym(cur.symbol)} ${price(px, cur.type)} · Watchlist`;
   renderStats();
 }
 
