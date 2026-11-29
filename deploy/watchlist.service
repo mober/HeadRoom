@@ -1,0 +1,29 @@
+[Unit]
+Description=Watchlist (Aktien, Rohstoffe, Crypto)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Eigener Benutzer ohne Login; die App lauscht nur auf 127.0.0.1:8001, nach außen geht es über Caddy (mit Passwort)
+User=watchlist
+Group=watchlist
+WorkingDirectory=/opt/watchlist
+ExecStart=/usr/bin/python3 server.py --no-browser --port 8001
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+# Favoriten und Zeichnungen liegen in /var/lib/watchlist (systemd legt es an und übergibt STATE_DIRECTORY);
+# deploy.sh überträgt nur den Code und lässt die Daten in Ruhe
+StateDirectory=watchlist
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

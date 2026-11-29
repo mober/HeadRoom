@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watchlist</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232962ff'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="i18n.js"></script>
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<script src="schemes.js"></script>
+</head>
+<body>
+<header class="top">
+  <button class="icon-btn burger" id="menuBtn" type="button" aria-label="Menü und Einstellungen" aria-expanded="false" aria-controls="drawer" title="Menü und Einstellungen">
+    <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+  </button>
+  <a class="brand" href="#" id="home" aria-label="Startseite">
+    <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M6 22l6-7 5 4 9-11" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>Watchlist</span>
+  </a>
+  <div class="search" id="search">
+    <svg class="search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input id="q" type="search" autocomplete="off" spellcheck="false"
+           placeholder="Aktie, Rohstoff, Crypto suchen …  ( / )" aria-label="Titel suchen">
+    <div class="results" id="results" role="listbox" hidden></div>
+  </div>
+  <button class="theme-switch" id="theme" type="button" role="switch" aria-checked="false" aria-label="Dunkles Design">
+    <svg class="sun" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9L13 13M3 13l1.1-1.1M11.9 4.1L13 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    <svg class="moon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 10.2A5.8 5.8 0 0 1 5.8 2.5a5.8 5.8 0 1 0 7.7 7.7z" fill="currentColor"/></svg>
+    <span class="knob" aria-hidden="true"></span>
+  </button>
+</header>
+
+<div class="layout">
+  <aside class="side" id="side">
+    <div class="side-head">
+      <h2>Favoriten</h2>
+      <span class="muted small" id="count"></span>
+      <button class="sort-btn" id="sortBtn" type="button" aria-haspopup="menu" title="Liste sortieren"></button>
+    </div>
+    <div class="cooldown" id="cooldown" role="status" hidden></div>
+    <nav class="tabs" id="tabs" aria-label="Assetklassen"></nav>
+    <div class="list" id="list"></div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="empty" id="empty">
+      <h1>Willkommen</h1>
+      <p>Such oben nach einer Aktie, einem Rohstoff oder einer Kryptowährung und speichere sie mit ☆ in deinen Favoriten.
+         Die Liste sortiert sich automatisch nach Assetklasse und – bei Aktien – nach Sektor.</p>
+      <p class="muted">Für den Anfang:</p>
+      <div class="chips" id="starter"></div>
+    </div>
+
+    <section class="view" id="view" hidden>
+      <div class="view-head">
+        <button class="icon-btn back" id="back" aria-label="Zurück zur Liste">‹</button>
+        <div class="title">
+          <div class="title-row">
+            <h1 id="vName"></h1>
+            <button class="star" id="vStar" aria-label="Favorit"></button>
+          </div>
+          <div class="muted small" id="vMeta"></div>
+        </div>
+        <div class="price">
+          <div class="px" id="vPrice"></div>
+          <div class="chg" id="vChange"></div>
+          <div class="mstate" id="vState"></div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="seg" id="tfs" role="group" aria-label="Zeitrahmen"></div>
+        <div class="seg" id="types" role="group" aria-label="Chartart"></div>
+        <div class="seg" id="inds" role="group" aria-label="Indikatoren"></div>
+        <div class="seg" id="extSeg"></div>
+      </div>
+
+      <div class="chart-wrap">
+        <div class="legend" id="legend"></div>
+        <div class="draw-bar" id="drawBar" role="toolbar" aria-label="Zeichenwerkzeuge"></div>
+        <div class="chart" id="chart"></div>
+        <svg class="draw-layer" id="drawLayer" aria-hidden="true"></svg>
+        <div class="osc" id="osc" hidden>
+          <div class="osc-pane" id="osc-rsi" hidden><div class="osc-legend" id="osc-rsi-legend"></div><div class="osc-chart" id="osc-rsi-chart"></div></div>
+          <div class="osc-pane" id="osc-macd" hidden><div class="osc-legend" id="osc-macd-legend"></div><div class="osc-chart" id="osc-macd-chart"></div></div>
+        </div>
+        <div class="draw-props" id="drawProps" hidden></div>
+        <div class="chart-msg" id="chartMsg" hidden></div>
+        <div class="chart-tools" role="group" aria-label="Chart-Ansicht">
+          <button type="button" id="tAuto" title="Preisachse automatisch anpassen (A)">Auto</button>
+          <button type="button" id="tLog" title="Logarithmische Preisachse (L)">Log</button>
+          <button type="button" id="tReset" title="Ansicht zurücksetzen (Alt+R)" aria-label="Ansicht zurücksetzen"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" id="tFull" title="Vollbild (F)" aria-label="Vollbild"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+        <button type="button" class="to-now" id="toNow" title="Zum aktuellen Kurs springen" hidden>»</button>
+      </div>
+
+      <div class="seg ranges" id="ranges" role="group" aria-label="Zeitraum"></div>
+      <div class="stats" id="stats"></div>
+      <p class="muted small foot">Kurse von Yahoo Finance, je nach Börse bis zu 15 Min. verzögert. Kein Anlagerat.</p>
+    </section>
+  </main>
+</div>
+
+<div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+<aside class="drawer" id="drawer" aria-label="Einstellungen" hidden>
+  <div class="drawer-head">
+    <h2>Einstellungen</h2>
+    <button class="icon-btn" id="drawerClose" type="button" aria-label="Menü schließen" title="Schließen (Esc)">✕</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<div class="menu" id="menu" hidden></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script src="app.js"></script>
+<script src="osc.js"></script>
+<script src="draw.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>
