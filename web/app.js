@@ -134,9 +134,13 @@ const TFS = [["5m", L("5 Min", "5m")], ["15m", L("15 Min", "15m")], ["1h", L("1 
 const CTYPES = [["candles", L("Kerzen", "Candles")], ["line", L("Linie", "Line")], ["area", L("Fläche", "Area")]];
 const MA_KEYS = ["ma1", "ma2", "ma3"];
 const MA_COLORS = { ma1: "#f5a623", ma2: "#2962ff", ma3: "#9c27b0" };
-const indList = () => [["vol", L("Volumen", "Volume")], ...settings.mas.map((m, i) => [MA_KEYS[i], maLabel(m)]), ["rsi", "RSI"], ["macd", "MACD"]];
+const indList = () => [["vol", L("Volumen", "Volume")], ...settings.mas.map((m, i) => [MA_KEYS[i], maLabel(m)]), ["bb", "BB"], ["rsi", "RSI"], ["macd", "MACD"]];
+// Bollinger Bänder: gleitender Durchschnitt ± k Standardabweichungen (wie TradingView: SMA 20, 2σ, Populations-σ)
+const BB_N = 20, BB_K = 2, BB_COLOR = "#00acc1";
 const IND_TIPS = {
   vol: L("Handelsvolumen", "Trading volume"),
+  bb: L("Bollinger Bänder 20/2 – Durchschnitt der letzten 20 Kerzen ± 2 Standardabweichungen. Enge Bänder = ruhiger Markt (oft vor einem Ausbruch), Kurs am oberen/unteren Band = gedehnt",
+    "Bollinger Bands 20/2 – 20-candle average ± 2 standard deviations. Narrow bands = quiet market (often before a breakout), price at the upper/lower band = stretched"),
   rsi: L("RSI 14 – Relative Stärke (0–100): über 70 überkauft, unter 30 überverkauft. Eigenes Fenster unter dem Chart",
     "RSI 14 – Relative Strength (0–100): above 70 overbought, below 30 oversold. Separate pane below the chart"),
   macd: L("MACD 12/26/9 – Trendstärke und -wechsel: Kreuzt die MACD-Linie die Signallinie nach oben, gilt das als Kaufsignal. Eigenes Fenster",
@@ -725,9 +729,26 @@ function movingAvg(candles, n, type) {
 const maData = {};
 
 function removeSeries() {
-  for (const s of [mainSeries, volSeries, ...Object.values(maSeries)]) if (s) chart.removeSeries(s);
+  for (const s of [mainSeries, volSeries, ...Object.values(maSeries), ...bbSeries]) if (s) chart.removeSeries(s);
   mainSeries = volSeries = null;
   for (const k of Object.keys(maSeries)) delete maSeries[k];
+  bbSeries = [];
+}
+
+let bbSeries = [], bbData = null;
+function bollinger(candles, n = BB_N, k = BB_K) {
+  const upper = [], mid = [], lower = [];
+  let sum = 0, sumSq = 0;
+  for (let i = 0; i < candles.length; i++) {
+    const c = candles[i].close;
+    sum += c; sumSq += c * c;
+    if (i >= n) { const o = candles[i - n].close; sum -= o; sumSq -= o * o; }
+    if (i >= n - 1) {
+      const m = sum / n, sd = Math.sqrt(Math.max(0, sumSq / n - m * m)), t = candles[i].time;
+      upper.push({ time: t, value: m + k * sd }); mid.push({ time: t, value: m }); lower.push({ time: t, value: m - k * sd });
+    }
+  }
+  return { upper, mid, lower };
 }
 
 function buildSeries() {
@@ -774,6 +795,14 @@ function buildSeries() {
     maData[key] = movingAvg(candles, n, type);
     maSeries[key].setData(maData[key]);
   });
+  bbData = null;
+  if (state.inds.has("bb") && candles.length >= BB_N) {
+    bbData = bollinger(candles);
+    const opt = { color: BB_COLOR, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
+    const up = chart.addLineSeries(opt), mid = chart.addLineSeries({ ...opt, color: BB_COLOR + "99", lineStyle: 2 }), lo = chart.addLineSeries(opt);
+    up.setData(bbData.upper); mid.setData(bbData.mid); lo.setData(bbData.lower);
+    bbSeries = [up, mid, lo];
+  }
   if (typeof buildOsc === "function") buildOsc(); // RSI/MACD-Fenster (osc.js)
   updateLegend();
 }
@@ -894,7 +923,10 @@ function updateLegend(param) {
     const v = maData[key]?.[idx - (m.n - 1)];
     if (!v) return "";
     return `<span class="ma"><span class="dot" style="background:${MA_COLORS[key]}"></span>${maLabel(m)} <b class="num">${price(v.value, t)}</b></span>`;
-  }).join("");
+  }).join("") + (() => {
+    const j = idx - (BB_N - 1), u = bbData?.upper[j], md = bbData?.mid[j], lw = bbData?.lower[j];
+    return u ? `<span class="ma"><span class="dot" style="background:${BB_COLOR}"></span>BB ${BB_N} ${BB_K} <b class="num">${price(u.value, t)}</b> <b class="num">${price(md.value, t)}</b> <b class="num">${price(lw.value, t)}</b></span>` : "";
+  })();
   el.innerHTML = `<span class="num">${L("Ö", "O")} <b>${price(k.open, t)}</b> H <b>${price(k.high, t)}</b> ${L("T", "L")} <b>${price(k.low, t)}</b> ${L("S", "C")} <b class="${tone(ch)}">${price(k.close, t)}</b>
       <span class="${tone(ch)}">${pct(ch)}</span>${k.volume ? ` · Vol. <b>${compact(k.volume)}</b>` : ""}</span>${mas}`;
   if (typeof oscLegend === "function") oscLegend(idx);
@@ -913,10 +945,10 @@ function renderToolbar() {
   const tfName = TFS.find(([k]) => k === state.tf)?.[1] || "";
   $("inds").innerHTML = indList().map(([k, l]) => {
     const m = MA_KEYS.includes(k) ? settings.mas[MA_KEYS.indexOf(k)] : null;
-    const n = m ? m.n : 0;
+    const n = m ? m.n : k === "bb" ? BB_N : 0;
     const short = n && lastCandles.length && lastCandles.length < n;
     const tip = short ? L(`Zu wenige Kerzen: ${lastCandles.length} von ${n} im Zeitrahmen ${tfName} – kürzeren Zeitrahmen wählen`, `Not enough candles: ${lastCandles.length} of ${n} on the ${tfName} timeframe – pick a shorter timeframe`)
-      : n ? L(`${m.type === "ema" ? "Exponentieller" : "Einfacher"} gleitender Durchschnitt der letzten ${n} Kerzen (${tfName})`, `${m.type === "ema" ? "Exponential" : "Simple"} moving average of the last ${n} candles (${tfName})`) : IND_TIPS[k];
+      : m ? L(`${m.type === "ema" ? "Exponentieller" : "Einfacher"} gleitender Durchschnitt der letzten ${n} Kerzen (${tfName})`, `${m.type === "ema" ? "Exponential" : "Simple"} moving average of the last ${n} candles (${tfName})`) : IND_TIPS[k];
     return `<button type="button" data-ind="${k}" aria-pressed="${state.inds.has(k) && !short}" ${short ? "disabled" : ""} title="${tip}">${l}</button>`;
   }).join("");
   const intraday = ["5m", "15m", "1h"].includes(state.tf);
