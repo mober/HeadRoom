@@ -173,10 +173,82 @@ const isFav = (sym) => state.favs.some((f) => f.symbol === sym);
 const favOf = (sym) => state.favs.find((f) => f.symbol === sym);
 
 // ---------------------------------------------------------------- Favoriten
+// Jeder Besucher hat seine eigene Liste im Browser (localStorage "favorites"). Beim ersten Besuch wird sie aus der
+// Vorlage des Servers (GET api/favorites) kopiert. Der Server speichert nichts mehr – die Vorlage bleibt unverändert.
+
+const CLASS_ORDER = ["Indizes", "Aktien", "ETFs & Fonds", "Rohstoffe", "Crypto", "Devisen", "Anleihen", "Futures", "Sonstige"];
+const TYPE_CLASS = { EQUITY: ["Aktien", "Ohne Sektor"], ETF: ["ETFs & Fonds", ""], MUTUALFUND: ["ETFs & Fonds", ""], INDEX: ["Indizes", ""],
+  CRYPTOCURRENCY: ["Crypto", ""], CURRENCY: ["Devisen", ""], FUTURE: ["Futures", ""] };
+const clean = (v, n = 80) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+
+function readLocalFavs() {
+  try { const d = JSON.parse(localStorage.getItem("favorites")); return d && Array.isArray(d.items) ? d.items : null; } catch (e) { return null; }
+}
+function writeLocalFavs(items) {
+  try { localStorage.setItem("favorites", JSON.stringify({ items })); }
+  catch (e) { throw new Error(L("Der Browser lässt kein Speichern zu (privates Fenster?)", "This browser does not allow saving (private window?)")); }
+}
+
+// Dieselben Aktionen wie früher auf dem Server (favorites_action in server.py), jetzt im Browser
+async function favApi(body) {
+  const items = state.favs.map((f) => ({ ...f }));
+  const sym = clean(body.symbol, 30);
+  const idx = items.findIndex((it) => it.symbol === sym);
+  const notIn = () => new Error(L("Titel nicht in der Liste", "Symbol not in watchlist"));
+  switch (body.action) {
+    case "add": {
+      if (!sym) throw new Error(L("Symbol fehlt", "Symbol missing"));
+      if (idx >= 0) break;
+      const type = clean(body.type, 20).toUpperCase(), [dc, ds] = TYPE_CLASS[type] || ["Sonstige", ""];
+      items.push({ symbol: sym, name: clean(body.name) || sym, type, exchange: clean(body.exchange, 40),
+        cls: clean(body.cls, 40) || dc, sub: "sub" in body && body.cls ? clean(body.sub, 40) : ds, added: Math.floor(Date.now() / 1000) });
+      break;
+    }
+    case "remove":
+      if (idx >= 0) items.splice(idx, 1);
+      break;
+    case "regroup":
+      if (idx < 0) throw notIn();
+      items[idx].cls = clean(body.cls, 40) || items[idx].cls;
+      items[idx].sub = clean(body.sub, 40);
+      break;
+    case "move": { // innerhalb derselben Gruppe vor/hinter den Nachbarn
+      if (idx < 0) throw notIn();
+      const it = items[idx], same = items.map((x, i) => i).filter((i) => items[i].cls === it.cls && (items[i].sub || "") === (it.sub || ""));
+      const j = same[same.indexOf(idx) + (body.dir === "up" ? -1 : 1)];
+      if (j != null) [items[idx], items[j]] = [items[j], items[idx]];
+      break;
+    }
+    case "reorder": { // Drag & Drop: vor/hinter einen anderen Titel, dessen Gruppe übernehmen
+      if (idx < 0 || body.target === sym) throw notIn();
+      const [item] = items.splice(idx, 1);
+      const t = items.findIndex((x) => x.symbol === body.target);
+      if (t < 0) throw new Error(L("Ziel nicht in der Liste", "Target not in watchlist"));
+      item.cls = items[t].cls; item.sub = items[t].sub || "";
+      items.splice(t + (body.pos === "after" ? 1 : 0), 0, item);
+      break;
+    }
+    default:
+      throw new Error("Unknown action");
+  }
+  writeLocalFavs(items);
+  return { items, classOrder: CLASS_ORDER };
+}
 
 async function loadFavs() {
-  const d = await api("api/favorites");
-  setFavs(d);
+  let items = readLocalFavs();
+  if (!items) {
+    // Erster Besuch: Vorlage vom Server übernehmen und ab jetzt lokal führen
+    items = (await api("api/favorites")).items.map(({ symbol, name, type, exchange, cls, sub, added }) => ({ symbol, name, type, exchange, cls, sub, added }));
+    try { writeLocalFavs(items); } catch (e) {}
+  }
+  setFavs({ items, classOrder: CLASS_ORDER });
+}
+async function resetFavsToTemplate() {
+  try { localStorage.removeItem("favorites"); } catch (e) {}
+  await loadFavs();
+  state.quotes = {};
+  refreshQuotes();
 }
 function setFavs(d) {
   state.favs = d.items;
@@ -188,7 +260,7 @@ function setFavs(d) {
 
 async function addFav(item) {
   try {
-    setFavs(await api("api/favorites", { action: "add", ...item }));
+    setFavs(await favApi({ action: "add", ...item }));
     toast(L(`${item.name || item.symbol} gespeichert`, `${item.name || item.symbol} added`));
     refreshQuotes();
   } catch (e) { toast(L("Speichern fehlgeschlagen: ", "Could not save: ") + e.message); }
@@ -196,7 +268,7 @@ async function addFav(item) {
 async function removeFav(sym) {
   const name = favOf(sym)?.name || sym;
   try {
-    setFavs(await api("api/favorites", { action: "remove", symbol: sym }));
+    setFavs(await favApi({ action: "remove", symbol: sym }));
     toast(L(`${name} entfernt`, `${name} removed`));
   } catch (e) { toast(L("Entfernen fehlgeschlagen: ", "Could not remove: ") + e.message); }
 }
@@ -391,7 +463,7 @@ $("list").addEventListener("drop", async (e) => {
   const from = favOf(sym), to = favOf(target);
   clearDrop();
   try {
-    setFavs(await api("api/favorites", { action: "reorder", symbol: sym, target, pos }));
+    setFavs(await favApi({ action: "reorder", symbol: sym, target, pos }));
     if (from && to && (from.cls !== to.cls || (from.sub || "") !== (to.sub || ""))) toast(`${from.name} → ${grp(to.cls)}${to.sub ? " · " + grp(to.sub) : ""}`);
   } catch (err) { toast(err.message); }
 });
@@ -426,7 +498,7 @@ function openRowMenu(sym, anchor) {
     if (act === "regroup") return openRegroup(sym, anchor);
     closeMenu();
     if (act === "remove") return removeFav(sym);
-    try { setFavs(await api("api/favorites", { action: "move", symbol: sym, dir: act })); }
+    try { setFavs(await favApi({ action: "move", symbol: sym, dir: act })); }
     catch (err) { toast(err.message); }
   };
   placeMenu(anchor);
@@ -452,7 +524,7 @@ function openRegroup(sym, anchor) {
     e.preventDefault();
     const fd = new FormData(e.target);
     closeMenu();
-    try { setFavs(await api("api/favorites", { action: "regroup", symbol: sym, cls: fd.get("cls"), sub: fd.get("sub") })); }
+    try { setFavs(await favApi({ action: "regroup", symbol: sym, cls: fd.get("cls"), sub: fd.get("sub") })); }
     catch (err) { toast(err.message); }
   };
   placeMenu(anchor);
@@ -1261,4 +1333,7 @@ async function start() {
   }, 60_000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshQuotes(); });
 }
-start();
+// Erst starten, wenn alle Skripte (osc.js, draw.js, settings.js) geladen sind – die Favoriten kommen jetzt sofort
+// aus dem Browser, sonst öffnete die App den Titel, bevor draw.js seine Zeichnungen laden kann
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+else start();

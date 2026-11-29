@@ -93,11 +93,12 @@ function renderDrawer() {
 
     <section class="set-sec">
       <h3>${L("Daten", "Data")}</h3>
-      <p>${L("Sicherung von Favoriten, Zeichnungen und diesen Einstellungen als Datei – z. B. für den Umzug auf einen anderen Rechner oder Server.",
-        "Back up your watchlist, drawings and these settings as a file – e.g. to move to another computer or server.")}</p>
+      <p>${L("Deine Favoriten und Zeichnungen liegen nur in diesem Browser – andere Besucher sehen sie nicht, und auf einem anderen Gerät oder in einem anderen Browser hast du eine eigene Liste. Mit Export/Import nimmst du sie mit oder sicherst sie, zusammen mit diesen Einstellungen.",
+        "Your watchlist and drawings are stored in this browser only – other visitors don’t see them, and another device or browser has its own list. Use export/import to move or back them up, together with these settings.")}</p>
       <div class="set-btns">
         <button type="button" class="btn" id="exportBtn">${L("Exportieren", "Export")}</button>
         <button type="button" class="btn" id="importBtn">${L("Importieren …", "Import …")}</button>
+        <button type="button" class="btn" id="resetFavsBtn" title="${L("Ersetzt deine Favoriten durch die Startliste dieser Seite. Zeichnungen bleiben.", "Replaces your watchlist with this site’s starter list. Drawings are kept.")}">${L("Startliste wiederherstellen", "Restore starter list")}</button>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
       </div>
     </section>
@@ -209,6 +210,11 @@ $("drawerBody").addEventListener("click", (e) => {
     return;
   }
   if (e.target.id === "exportBtn") return exportData();
+  if (e.target.id === "resetFavsBtn") {
+    if (!confirm(L("Deine Favoriten durch die Startliste ersetzen? Deine Zeichnungen bleiben erhalten.", "Replace your watchlist with the starter list? Your drawings are kept."))) return;
+    resetFavsToTemplate().then(() => toast(L("Startliste wiederhergestellt", "Starter list restored"))).catch((err) => toast(err.message));
+    return;
+  }
   if (e.target.id === "importBtn") return $("importFile").click();
 });
 
@@ -234,7 +240,8 @@ $("drawerBody").addEventListener("change", (e) => {
 
 async function exportData() {
   try {
-    const data = await api("api/export");
+    // alles aus dem Browser: Favoriten, Zeichnungen, Einstellungen
+    const data = { app: "watchlist", version: 2, exported: Math.floor(Date.now() / 1000), favorites: state.favs, drawings: readAllDrawings() };
     data.settings = { ...settings, theme: themeChoice(), scheme: currentScheme(), lang: langPref() };
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
     const a = document.createElement("a");
@@ -250,7 +257,7 @@ async function exportData() {
 }
 
 async function importData(file) {
-  $("importFile").value = "";
+  if ($("importFile")) $("importFile").value = ""; // gleiche Datei später erneut wählbar
   let data;
   try { data = JSON.parse(await file.text()); } catch (err) { return toast(L("Die Datei ist kein gültiges JSON", "The file is not valid JSON")); }
   if (!data || data.app !== "watchlist" || !Array.isArray(data.favorites)) return toast(L("Das ist keine Sicherung dieser Watchlist", "This is not a backup of this watchlist"));
@@ -259,7 +266,22 @@ async function importData(file) {
   if (!confirm(L(`Sicherung vom ${when} laden?\n\n${data.favorites.length} Favoriten und ${nd} Zeichnungen ersetzen deine aktuellen Favoriten und Zeichnungen.`,
     `Load backup from ${when}?\n\n${data.favorites.length} symbols and ${nd} drawings will replace your current watchlist and drawings.`))) return;
   try {
-    const r = await api("api/import", { favorites: data.favorites, drawings: data.drawings || {} });
+    // prüfen und in den Browser schreiben (ersetzt die bisherige Liste und alle Zeichnungen)
+    const seen = new Set(), favs = [];
+    for (const it of data.favorites.slice(0, 1000)) {
+      const sym = String(it?.symbol || "").trim().slice(0, 30);
+      if (!/^[A-Za-z0-9.\-=^&]{1,30}$/.test(sym) || seen.has(sym)) continue;
+      seen.add(sym);
+      favs.push({ symbol: sym, name: String(it.name || sym).slice(0, 80), type: String(it.type || "").slice(0, 20), exchange: String(it.exchange || "").slice(0, 40),
+        cls: String(it.cls || "Sonstige").slice(0, 40), sub: String(it.sub || "").slice(0, 40), added: +it.added || Math.floor(Date.now() / 1000) });
+    }
+    const draws = {};
+    for (const [sym, list] of Object.entries(data.drawings && typeof data.drawings === "object" ? data.drawings : {})) {
+      if (Array.isArray(list) && list.length) draws[sym] = list.filter((x) => x && x.id && x.type && Array.isArray(x.points)).slice(0, 300);
+    }
+    writeLocalFavs(favs);
+    localStorage.setItem("drawings", JSON.stringify(draws));
+    const r = { favorites: favs.length, drawings: Object.values(draws).reduce((n, l) => n + l.length, 0) };
     if (data.settings) {
       const { theme, scheme, lang, ...s } = data.settings;
       try { lang && lang !== "system" ? localStorage.setItem("lang", lang) : localStorage.removeItem("lang"); } catch (err) {}

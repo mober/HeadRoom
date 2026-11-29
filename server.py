@@ -912,6 +912,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.serve_static(url.path)
 
     def do_POST(self):
+        # Favoriten und Zeichnungen liegen seit 29.11.2026 im Browser jedes Besuchers. Der Server speichert nichts
+        # mehr; favorites.json ist nur noch die Vorlage für den ersten Besuch (GET /api/favorites) und lässt sich
+        # von außen nicht überschreiben. Die Aktionen unten bleiben für den Fall, dass das wieder gebraucht wird
+        # (dann ALLOW_SERVER_WRITES=1 setzen).
+        if os.environ.get("ALLOW_SERVER_WRITES") != "1":
+            return self.send_json({"error": "Speichern auf dem Server ist abgeschaltet"}, 405)
         url = urllib.parse.urlparse(self.path)
         if url.path not in ("/api/favorites", "/api/drawings", "/api/import"):
             return self.send_json({"error": "Nicht gefunden"}, 404)

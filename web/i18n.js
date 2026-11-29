@@ -89,6 +89,7 @@ const SERVER_EN = [
   [/^Anfrage zu groß$/, "Request too large"],
   [/^Nicht gefunden$/, "Not found"],
   [/^Sammelabfrage fehlgeschlagen$/, "Batch request failed"],
+  [/^Speichern auf dem Server ist abgeschaltet$/, "Saving on the server is disabled"],
 ];
 function serverMsg(msg) {
   if (LANG === "de" || !msg) return msg;

@@ -66,12 +66,16 @@ Zeichnungen gelten je Titel für alle Zeitrahmen und liegen in `data/drawings.js
 ## Aufbau
 
 - `server.py` – HTTP-Server mit Cache; Endpoints `/api/search?q=`, `/api/chart?symbol=&interval=5m|15m|1h|1d|1wk|1mo&ext=1`,
-  `/api/quotes?symbols=a,b` (Kurs, Tagesänderung, 1-Monats-Sparkline), `GET/POST /api/favorites`
-  (POST nur `application/json`, Aktionen `add`, `remove`, `regroup`, `move`),
-  `GET/POST /api/drawings` (Zeichnungen je Titel, Punkte als Unix-Zeit + Kurs in Originalwährung),
-  `GET /api/export`, `POST /api/import` (ersetzt Favoriten und Zeichnungen). `&cur=EUR` an `/api/chart` und `/api/quotes`
-  rechnet um (`chart_in`, `quote_in`, Wechselkurse `<SRC><DST>=X`, Pence/Cent über `MINOR_CCY`). Einordnung in Gruppen: `classify()`.
-- `data/favorites.json` – deine Favoriten (wird beim ersten Speichern angelegt, nicht im Git).
+  `/api/quotes?symbols=a,b` (Kurs, Tagesänderung, 1-Monats-Sparkline), `GET /api/favorites` (nur noch die **Vorlage**
+  für den ersten Besuch). `&cur=EUR` an `/api/chart` und `/api/quotes` rechnet um (`chart_in`, `quote_in`, Wechselkurse
+  `<SRC><DST>=X`, Pence/Cent über `MINOR_CCY`). Einordnung in Gruppen: `classify()`. **POST ist abgeschaltet** (405):
+  Der Server speichert nichts; die alten Aktionen (`/api/favorites`, `/api/drawings`, `/api/import`) gehen nur mit
+  `ALLOW_SERVER_WRITES=1`.
+- **Favoriten und Zeichnungen liegen im Browser jedes Besuchers** (`localStorage.favorites`, `localStorage.drawings`
+  je Symbol). Beim ersten Besuch kopiert `loadFavs()` die Vorlage des Servers; die Aktionen add/remove/regroup/move/reorder
+  macht `favApi()` in app.js. Export/Import (Menü ☰ → Daten) arbeiten nur mit dem Browser, „Startliste wiederherstellen“
+  lädt die Vorlage neu. `start()` läuft erst nach `DOMContentLoaded`, sonst öffnet die App einen Titel, bevor draw.js da ist.
+- `data/favorites.json` – Vorlage/Startliste für neue Besucher (lokal angelegt aus `DEFAULT_FAVS`, nicht im Git).
 - `web/index.html`, `web/app.js`, `web/style.css` – Oberfläche ohne Build-Schritt; `web/osc.js` – RSI 14 und MACD 12/26/9
   als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/settings.js` – Menü ☰.
 

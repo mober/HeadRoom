@@ -22,8 +22,8 @@ deploy/deploy.sh            # vom Mac, Ziel ist der SSH-Alias "maxheadroom"
 
 ## Login (derzeit aus)
 
-Seit 29.11.2026 ist `/tradingview/` **öffentlich ohne Login** (ausdrücklicher Wunsch). Jeder mit der Adresse kann
-Favoriten und Zeichnungen ändern oder per Import ersetzen – Sicherung über Menü ☰ → Daten → Exportieren.
+Seit 29.11.2026 ist `/tradingview/` **öffentlich ohne Login** (ausdrücklicher Wunsch). Jeder Besucher hat seine
+eigene Liste und Zeichnungen in seinem Browser; der Server nimmt keine Änderungen an (POST → 405).
 
 Login wieder einschalten: im Caddyfile im Block `/tradingview/*` vor `reverse_proxy` die Zeile
 `import /etc/caddy/watchlist-auth.caddy` einfügen, dann im eigenen Terminal das Passwort setzen
@@ -46,8 +46,9 @@ Das Frontend nutzt relative Pfade (`api/...`), deshalb reicht `handle_path`.
 
 ## Daten
 
-Favoriten und Zeichnungen: `/var/lib/watchlist/favorites.json`, `drawings.json`. Sicherung bequemer
-über Menü ☰ → Daten → Exportieren.
+`/var/lib/watchlist/favorites.json` ist die **Startliste** für neue Besucher (wird beim ersten Besuch in deren Browser
+kopiert). Ändern nur auf dem Server direkt (Datei bearbeiten oder eine Export-Datei per `scp` als favorites.json
+ablegen – Format `{"items": [...], "seeded": true}`). `drawings.json` wird nicht mehr benutzt.
 
 ```bash
 systemctl status watchlist        # läuft?
