@@ -21,10 +21,13 @@ async function ensureAuth() {
   let me;
   try { me = await api("api/me"); } catch (e) { showLogin(); return false; }
   account.me = me;
-  let server = {};
-  try { server = (await api("api/me/prefs")).prefs || {}; } catch (e) {}
+  let stored = {};
+  try { stored = (await api("api/me/prefs")).prefs || {}; } catch (e) {}
+  // Nur die bekannten Schlüssel vergleichen; ein gespeicherter Stand ohne diese (z. B. {"reset": …} nach dem
+  // Zurücksetzen durch den Admin) heißt „alles auf Standard“ und löscht auch die Einstellungen auf diesem Gerät
+  const server = Object.fromEntries(Object.entries(stored).filter(([k]) => SYNC_KEYS.includes(k)));
   const local = readPrefs();
-  if (Object.keys(server).length && prefsKey(server) !== prefsKey(local)) {
+  if (Object.keys(stored).length && prefsKey(server) !== prefsKey(local)) {
     for (const k of SYNC_KEYS) {
       try { k in server ? localStorage.setItem(k, server[k]) : localStorage.removeItem(k); } catch (e) {}
     }
@@ -33,7 +36,7 @@ async function ensureAuth() {
     try { again = sessionStorage.getItem("prefsReload") !== prefsKey(server); sessionStorage.setItem("prefsReload", prefsKey(server)); } catch (e) {}
     if (again) { location.reload(); return false; }
   }
-  account.lastSent = Object.keys(server).length ? prefsKey(readPrefs()) : null; // neuer Benutzer: aktuellen Stand gleich senden
+  account.lastSent = Object.keys(stored).length ? prefsKey(readPrefs()) : null; // neuer Benutzer: aktuellen Stand gleich senden
   syncPrefs();
   setInterval(syncPrefs, 2000);
   addEventListener("pagehide", () => syncPrefs(true));
