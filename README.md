@@ -4,7 +4,7 @@ Eigene Watchlist für Aktien, Rohstoffe, Indizes, ETFs und Crypto – Titel such
 (automatisch nach Assetklasse und bei Aktien nach Sektor gruppiert) und per Klick den Chart ansehen.
 
 - **Keine API-Keys, keine Abhängigkeiten:** nur Python 3.9+ (Standardbibliothek). Kurse von Yahoo Finance.
-- Chart: TradingView Lightweight Charts 4.2.0 (CDN), Kerzen/Linie/Fläche, Volumen, MA20/50/200, Bollinger Bänder 20/2 (`bollinger()` in app.js),
+- Chart: TradingView Lightweight Charts 4.2.0 (lokal in `web/vendor/`, unverändert aus dem npm-Paket, Apache-2.0), Kerzen/Linie/Fläche, Volumen, MA20/50/200, Bollinger Bänder 20/2 (`bollinger()` in app.js),
   Zeitrahmen 5 Min bis 1 Monat, ganze Historie bei Tag/Woche/Monat.
 
 ## Starten
