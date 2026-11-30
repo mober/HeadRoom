@@ -73,6 +73,11 @@ async function start() {
   }, 60_000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshQuotes(); });
 }
+// Installierbar als App (PWA) und Oberfläche auch offline – nur über https oder localhost möglich
+if ("serviceWorker" in navigator) {
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+
 // Erst starten, wenn alle Skripte (osc.js, draw.js, settings.js) geladen sind – die Favoriten kommen jetzt sofort
 // aus dem Browser, sonst öffnete die App den Titel, bevor draw.js seine Zeichnungen laden kann
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

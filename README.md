@@ -85,4 +85,10 @@ Zeichnungen gelten je Titel für alle Zeitrahmen und liegen in `data/drawings.js
   `indicators.js` (MA, Bollinger), `chart.js` (Chart, Legende), `detail.js` (Kopf, Kacheln, openSymbol), `live.js` (Live-Kurs), `app.js` (Theme, Start); `web/osc.js` – RSI 14 und MACD 12/26/9
   als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
 
+**Als App installieren (PWA):** `web/manifest.webmanifest`, Icons in `web/icons/`, Service Worker `web/sw.js`.
+iPhone/iPad: Safari → Teilen → „Zum Home-Bildschirm“; Android/Chrome/Edge: Menü → „App installieren“.
+Der Service Worker lädt „Netz zuerst“ (nach einem Deploy sofort der neue Stand) und hält die Oberfläche für den
+Offline-Start vor; `api/…` wird nie zwischengespeichert. Neue Skripte in `index.html` auch in `SHELL` in `sw.js`
+eintragen. Ohne Verbindung zeigt die App einen Hinweis statt des Logins und lädt neu, sobald sie wieder online ist.
+
 Kurse je nach Börse bis zu 15 Min. verzögert. Kein Anlagerat.

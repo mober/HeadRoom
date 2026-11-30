@@ -44,12 +44,18 @@ function hexToRgba(hex, a) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
+// Farbe der Status-/Titelleiste der installierten App (PWA) = Hintergrund des Seitenkopfs
+function syncThemeColor(color) {
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = color;
+}
 // Setzt die Farbvariablen des Schemas direkt am <html> (überschreibt style.css); "blau" entfernt sie wieder.
 function applyScheme(key = currentScheme()) {
   const st = document.documentElement.style;
   for (const v of [...Object.values(SCHEME_VARS), "--accent-soft"]) st.removeProperty(v);
   document.documentElement.dataset.scheme = key;
   const p = SCHEMES[key] && SCHEMES[key][effectiveDark() ? "dark" : "light"];
+  syncThemeColor(p ? p.panel : effectiveDark() ? "#161a22" : "#ffffff"); // Werte von --panel in style.css
   if (!p) return;
   for (const [k, v] of Object.entries(p)) st.setProperty(SCHEME_VARS[k], v);
   st.setProperty("--accent-soft", hexToRgba(p.accent, effectiveDark() ? 0.16 : 0.12));

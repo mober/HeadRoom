@@ -19,7 +19,12 @@ const prefsKey = (p) => JSON.stringify(Object.keys(p).sort().map((k) => [k, p[k]
 // Beim Start: angemeldet? Sonst Login zeigen. Gibt true zurück, wenn die App starten darf.
 async function ensureAuth() {
   let me;
-  try { me = await api("api/me"); } catch (e) { showLogin(); return false; }
+  try { me = await api("api/me"); }
+  catch (e) {
+    // Netzfehler (fetch wirft TypeError) ≠ nicht angemeldet: offline nicht das Login-Fenster zeigen
+    if (e instanceof TypeError) showOffline(); else showLogin();
+    return false;
+  }
   account.me = me;
   let stored = {};
   try { stored = (await api("api/me/prefs")).prefs || {}; } catch (e) {}
@@ -99,6 +104,25 @@ function syncPrefs(leaving) {
 }
 
 // ---------------------------------------------------------------- Login
+
+// Ohne Verbindung (z. B. installierte App im Funkloch): Hinweis statt Login, neu laden sobald wieder online
+function showOffline() {
+  if ($("offline")) return;
+  const el = document.createElement("div");
+  el.className = "login";
+  el.id = "offline";
+  el.innerHTML = `<div class="login-box" role="alert">
+      <div class="login-brand">${document.querySelector(".login-brand").innerHTML}</div>
+      <h1>${L("Keine Verbindung", "No connection")}</h1>
+      <p class="muted">${L("Die Watchlist braucht eine Internetverbindung für Kurse und Charts. Sobald du wieder online bist, geht es automatisch weiter.",
+        "The watchlist needs an internet connection for prices and charts. It continues automatically once you are back online.")}</p>
+      <button class="btn primary" type="button">${L("Erneut versuchen", "Try again")}</button>
+    </div>`;
+  el.querySelector("button").onclick = () => location.reload();
+  document.body.appendChild(el);
+  document.body.classList.add("logged-out");
+  addEventListener("online", () => location.reload(), { once: true });
+}
 
 function showLogin() {
   if (!$("login").hidden) return;

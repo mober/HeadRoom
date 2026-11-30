@@ -1084,7 +1084,7 @@ def import_all(body, user):
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
-        ".ico": "image/x-icon", ".json": "application/json"}
+        ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json"}
 
 SYMBOL_RE = re.compile(r"^[A-Za-z0-9.\-=^&]{1,30}$")
 PUBLIC_API = {"/api/login", "/api/logout", "/api/me"}  # ohne Anmeldung erreichbar
