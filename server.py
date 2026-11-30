@@ -38,6 +38,8 @@ FAV_FILE = os.path.join(DATA, "favorites.json")
 YAHOO_HOSTS = ("https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com")
 USER_AGENT = "Mozilla/5.0"  # Yahoo antwortet mit langen Browser-Kennungen öfter mit 429
 TIMEOUT = 15
+SLOW_YAHOO = 1.0     # Sekunden: langsamere Yahoo-Antworten landen im Log (journalctl -u watchlist)
+SLOW_REQUEST = 1.5   # Sekunden: ebenso langsame /api/-Anfragen insgesamt
 
 # Zeitrahmen im Chart → (Kerzen-Intervall bei Yahoo, Zeitraum). Yahoo begrenzt Minutenkerzen
 # auf 60 Tage und Stundenkerzen auf 730 Tage.
@@ -203,6 +205,14 @@ guard = RateGuard()
 CURRENCIES = {}  # Symbol → Währung, gelernt aus allen Abfragen (die Sammelabfrage liefert keine Währung)
 
 
+def slow_log(host, path, t0, result, always=False):
+    """Langsame oder gescheiterte Yahoo-Anfragen protokollieren. Nur Host und Pfad-Art, keine Suchbegriffe."""
+    took = time.time() - t0
+    if always or took > SLOW_YAHOO:
+        kind = "/".join(path.split("/")[:4])  # z. B. /v8/finance/chart – ohne Symbol
+        print(f"Yahoo {'langsam' if result == 'ok' else 'Fehler'}: {host.split('//')[1]} {kind} {took:.1f} s ({result})", flush=True)
+
+
 def yahoo(path, params):
     guard.check()
     query = urllib.parse.urlencode(params)
@@ -210,12 +220,15 @@ def yahoo(path, params):
     for host in YAHOO_HOSTS:
         req = urllib.request.Request(f"{host}{path}?{query}", headers={"User-Agent": USER_AGENT})
         guard.hit()
+        t0 = time.time()
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 data = json.loads(r.read().decode("utf-8"))
+            slow_log(host, path, t0, "ok")
             guard.ok()
             return data
         except urllib.error.HTTPError as e:
+            slow_log(host, path, t0, f"HTTP {e.code}")
             if e.code == 429:  # Limit: sofort pausieren, nicht noch den zweiten Host anfragen
                 guard.limited()
                 raise UpstreamError("Yahoo-Limit erreicht – kurze Pause")
@@ -226,6 +239,7 @@ def yahoo(path, params):
                     raise UpstreamError("Titel nicht gefunden")
             last = f"Yahoo antwortet mit HTTP {e.code}"
         except Exception as e:  # Netzwerk, Zeitüberschreitung, kaputtes JSON
+            slow_log(host, path, t0, e.__class__.__name__, always=True)
             last = f"Yahoo nicht erreichbar ({e.__class__.__name__})"
     raise UpstreamError(last or "Yahoo nicht erreichbar")
 
@@ -1242,6 +1256,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        t0 = time.time()
+        try:
+            self.handle_get()
+        finally:
+            took = time.time() - t0
+            path = urllib.parse.urlparse(self.path).path
+            if took > SLOW_REQUEST and path.startswith("/api/"):
+                print(f"Langsame Anfrage: GET {path} {took:.1f} s", flush=True)
+
+    def handle_get(self):
         url = urllib.parse.urlparse(self.path)
         if not url.path.startswith("/api/"):
             return self.serve_static(url.path)

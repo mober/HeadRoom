@@ -10,14 +10,23 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 
+// Nach einem 401 (abgemeldet, z. B. Session abgelaufen oder in einem alten Tab) fragen die Zeitgeber nicht weiter ab;
+// das Login lädt die Seite neu und setzt damit auch das hier zurück.
+let authLost = false;
+const AUTH_FREE = (path) => path.startsWith("api/login") || path.startsWith("api/me") || path.startsWith("api/logout");
+
 async function api(path, body) {
+  if (authLost && !AUTH_FREE(path)) throw new Error(L("Nicht angemeldet", "Not signed in"));
   const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
   const r = await fetch(path, opts);
   let data = null;
   try { data = await r.json(); } catch (e) {}
   if (data && typeof data === "object" && !Array.isArray(data)) showCooldown(data.cooldownUntil);
   // Nicht (mehr) angemeldet → Login zeigen (api/me prüft das beim Start selbst)
-  if (r.status === 401 && !path.startsWith("api/login") && !path.startsWith("api/me") && typeof showLogin === "function") showLogin();
+  if (r.status === 401 && !AUTH_FREE(path)) {
+    authLost = true;
+    if (typeof showLogin === "function") showLogin();
+  }
   if (!r.ok) throw new Error(serverMsg((data && data.error) || `HTTP ${r.status}`));
   return data;
 }

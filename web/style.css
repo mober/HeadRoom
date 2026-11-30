@@ -120,6 +120,10 @@ h1, h2 { margin: 0; }
 .res .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .res .where { text-align: right; white-space: nowrap; }
 .res-empty { padding: 14px; color: var(--muted); }
+.res-sec { padding: 8px 12px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border-bottom: 1px solid var(--line); }
+.res-loading { display: flex; align-items: center; gap: 8px; padding: 10px 14px; }
+.spin { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .badge {
   display: inline-block;
   font-size: 11px;
@@ -391,7 +395,7 @@ h1, h2 { margin: 0; }
 .sdot.live { background: var(--up); animation: pulse 1.6s ease-in-out infinite; }
 .sdot.ext { background: #f5a623; }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--up) 60%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
-@media (prefers-reduced-motion: reduce) { .sdot.live { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sdot.live { animation: none; } .spin { animation-duration: 2.5s; } }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 10px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
