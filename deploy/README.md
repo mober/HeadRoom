@@ -71,6 +71,43 @@ Das Frontend nutzt relative Pfade (`api/...`), deshalb reicht `handle_path`.
 Zeichnungen, Einstellungen je Benutzer) und `favorites.json` (Startliste für neue Benutzer). Sicherung je Benutzer
 bequem über Menü ☰ → Daten → Exportieren, oder den ganzen Ordner sichern.
 
+## Sicherung
+
+`watchlist-backup.timer` sichert jede Nacht um ca. 03:15 (`backup.sh`, von `deploy.sh` eingerichtet) nach
+`/var/backups/watchlist/`: `daily/JJJJ-MM-TT.tar.zst` (letzte 30) und `monthly/JJJJ-MM.tar.zst` (letzte 12).
+Nur root kann lesen (Passwort-Hashes, Telegram-Chat-IDs). `sessions.json` wird nicht gesichert. Ist eine Datei
+beschädigt, bricht die Sicherung ab und löscht keine älteren Stände. Das schützt **nicht** gegen den Verlust des
+ganzen Servers – dafür die Sicherungen zusätzlich woanders hin kopieren.
+
+```bash
+systemctl list-timers watchlist-backup     # nächster/letzter Lauf
+systemctl start watchlist-backup && journalctl -u watchlist-backup -n 3 -o cat   # sofort sichern
+ls -l /var/backups/watchlist/daily/
+tar --zstd -tvf /var/backups/watchlist/daily/<datum>.tar.zst      # Inhalt ansehen
+```
+
+**Alles wiederherstellen** (aktueller Stand wird vorher beiseitegelegt):
+
+```bash
+systemctl stop watchlist
+mv /var/lib/watchlist /var/lib/watchlist.alt-$(date +%F-%H%M)
+mkdir /var/lib/watchlist
+tar --zstd -xf /var/backups/watchlist/daily/<datum>.tar.zst -C /var/lib/watchlist
+chown -R watchlist:watchlist /var/lib/watchlist
+systemctl start watchlist          # alle müssen sich neu anmelden (keine Sessions im Archiv)
+```
+
+**Nur eine Datei** (z. B. die Watchlisten eines Benutzers):
+
+```bash
+systemctl stop watchlist
+tar --zstd -xf /var/backups/watchlist/daily/<datum>.tar.zst -C /var/lib/watchlist ./users/<name>/favorites.json
+chown watchlist:watchlist /var/lib/watchlist/users/<name>/favorites.json
+systemctl start watchlist
+```
+
+## Betrieb
+
 ```bash
 systemctl status watchlist        # läuft?
 journalctl -u watchlist -f        # Log (u. a. „Yahoo meldet 429“)

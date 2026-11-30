@@ -1,0 +1,11 @@
+[Unit]
+Description=Tägliche Sicherung der Watchlist-Daten
+
+[Timer]
+OnCalendar=*-*-* 03:15
+RandomizedDelaySec=10min
+# Verpassten Lauf (Server war aus) nach dem Start nachholen
+Persistent=true
+
+[Install]
+WantedBy=timers.target

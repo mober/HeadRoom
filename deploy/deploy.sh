@@ -20,8 +20,11 @@ set -e
 id -u watchlist >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin watchlist
 chown -R root:root $APP_DIR && chmod -R a+rX $APP_DIR
 install -m 644 $APP_DIR/deploy/watchlist.service /etc/systemd/system/watchlist.service
+install -m 644 $APP_DIR/deploy/watchlist-backup.service /etc/systemd/system/watchlist-backup.service
+install -m 644 $APP_DIR/deploy/watchlist-backup.timer /etc/systemd/system/watchlist-backup.timer
 systemctl daemon-reload
 systemctl enable --quiet watchlist
+systemctl enable --quiet --now watchlist-backup.timer
 systemctl restart watchlist
 sleep 1
 systemctl is-active watchlist
