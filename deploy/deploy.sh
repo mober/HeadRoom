@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 ssh "$TARGET" "mkdir -p $APP_DIR"
 rsync -az --delete \
   --exclude .git --exclude .DS_Store --exclude __pycache__ --exclude '*.pyc' \
-  --exclude .claude --exclude data --exclude 'web/_test*' \
+  --exclude .claude --exclude data --exclude tests --exclude 'web/_test*' \
   ./ "$TARGET:$APP_DIR/"
 
 ssh "$TARGET" bash -s <<REMOTE

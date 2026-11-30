@@ -35,7 +35,9 @@ const maLabel = (m) => (m.type === "ema" ? "EMA" : "MA") + m.n;
 // ---------------------------------------------------------------- Zustand
 
 const state = {
-  favs: [],
+  lists: [],           // alle Listen des Kontos: [{id, name, items}]
+  listId: store.get("activeList", null), // aktive Liste – je Gerät, nicht mit dem Konto abgeglichen
+  favs: [],            // Titel der aktiven Liste (= activeList().items)
   classOrder: [],
   quotes: {},          // symbol → {price, changePct, spark, currency}
   current: null,       // {symbol, name, type, exchange, cls, sub}
@@ -91,5 +93,7 @@ const typeLabel = (type, fallback) => TYPE_LABEL[type] || fallback || type;
 // Anzeige-Kürzel: Yahoo setzt vor Indizes ein "^" (^GSPC, ^NDX) – nur für die Abfrage nötig, nicht für die Anzeige
 const dsym = (sym) => String(sym || "").replace(/^\^/, "");
 
+const activeList = () => state.lists.find((l) => l.id === state.listId);
+const listName = () => activeList()?.name || "Watchlist";
 const isFav = (sym) => state.favs.some((f) => f.symbol === sym);
 const favOf = (sym) => state.favs.find((f) => f.symbol === sym);

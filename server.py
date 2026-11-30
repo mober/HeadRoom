@@ -894,21 +894,75 @@ def user_dir(user):
     return os.path.join(DATA, "users", user)
 
 
+# favorites.json: {"lists": [{"id", "name", "items": [...]}, ...]} – beliebig viele Listen, die Reihenfolge ist die
+# Anzeige-Reihenfolge. Ein Titel darf in mehreren Listen stehen (je mit eigener Gruppe). Zeichnungen gelten je Titel
+# für alle Listen. Bis Nov. 2026 gab es nur eine Liste ({"items": [...]}) – sie wird beim ersten Laden zur Liste
+# "Watchlist" (Sicherung der alten Datei: favorites.v1.json).
+LIST_MAX = 50            # Listen je Benutzer
+LIST_ITEMS_MAX = 1000    # Titel je Liste
+LIST_ID_RE = re.compile(r"^[0-9a-f]{8}$")
+DEFAULT_LIST_NAME = "Watchlist"
+
+
+def new_list_id(taken=()):
+    while True:
+        lid = secrets.token_hex(4)
+        if lid not in taken:
+            return lid
+
+
 def load_favs(user):
     path = os.path.join(user_dir(user), "favorites.json")
-    data = read_json(path, None)
-    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
-        data = {"items": template_items()}  # erster Besuch: Startliste übernehmen
+    with fav_lock:
+        data = read_json(path, None)
+        if isinstance(data, dict) and isinstance(data.get("lists"), list) and data["lists"]:
+            return data
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            write_json(os.path.join(user_dir(user), "favorites.v1.json"), data)  # altes Format aufheben
+            items = data["items"]
+        else:
+            items = template_items()  # erster Besuch: Startliste übernehmen
+        data = {"lists": [{"id": new_list_id(), "name": DEFAULT_LIST_NAME, "items": items}]}
         write_json(path, data)
-    return data
+        return data
 
 
 def save_favs(user, data):
     write_json(os.path.join(user_dir(user), "favorites.json"), data)
 
 
-def favorites_payload(items):
-    return {"items": items, "classOrder": CLASS_ORDER}
+def favorites_payload(data):
+    return {"lists": data["lists"], "classOrder": CLASS_ORDER}
+
+
+def list_name(v, lists, skip=None):
+    name = clean_text(v, 40)
+    if not name:
+        raise ValueError("Name der Liste fehlt")
+    if any(l["name"].lower() == name.lower() and l is not skip for l in lists):
+        raise ValueError(f"Eine Liste „{name}“ gibt es schon")
+    return name
+
+
+def find_list(lists, lid):
+    lst = next((l for l in lists if l["id"] == lid), None)
+    if lst is None:
+        raise ValueError("Liste nicht gefunden")
+    return lst
+
+
+def new_item(body, symbol):
+    qt = clean_text(body.get("type"), 20).upper()
+    cls, sub = classify(symbol, qt, None)
+    return {
+        "symbol": symbol,
+        "name": clean_text(body.get("name")) or symbol,
+        "type": qt,
+        "exchange": clean_text(body.get("exchange"), 40),
+        "cls": clean_text(body.get("cls"), 40) or cls,
+        "sub": clean_text(body.get("sub"), 40) if "sub" in body else sub,
+        "added": int(time.time()),
+    }
 
 
 def favorites_action(body, user):
@@ -916,60 +970,93 @@ def favorites_action(body, user):
     symbol = clean_text(body.get("symbol"), 30)
     with fav_lock:
         data = load_favs(user)
-        items = data["items"]
-        idx = next((i for i, it in enumerate(items) if it["symbol"] == symbol), None)
-        if action == "add":
-            if not symbol:
-                raise ValueError("Symbol fehlt")
-            if idx is None:
-                qt = clean_text(body.get("type"), 20).upper()
-                cls, sub = classify(symbol, qt, None)
-                items.append({
-                    "symbol": symbol,
-                    "name": clean_text(body.get("name")) or symbol,
-                    "type": qt,
-                    "exchange": clean_text(body.get("exchange"), 40),
-                    "cls": clean_text(body.get("cls"), 40) or cls,
-                    "sub": clean_text(body.get("sub"), 40) if "sub" in body else sub,
-                    "added": int(time.time()),
-                })
-        elif action == "remove":
-            if idx is not None:
-                items.pop(idx)
-        elif action == "regroup":
-            if idx is None:
-                raise ValueError("Titel nicht in der Liste")
-            items[idx]["cls"] = clean_text(body.get("cls"), 40) or items[idx]["cls"]
-            items[idx]["sub"] = clean_text(body.get("sub"), 40)
-        elif action == "move":
-            # Innerhalb derselben Gruppe vor/hinter den Nachbarn schieben
-            if idx is None:
-                raise ValueError("Titel nicht in der Liste")
-            step = -1 if body.get("dir") == "up" else 1
-            it = items[idx]
-            same = [i for i, x in enumerate(items) if x["cls"] == it["cls"] and x.get("sub", "") == it.get("sub", "")]
-            pos = same.index(idx)
-            if 0 <= pos + step < len(same):
-                j = same[pos + step]
-                items[idx], items[j] = items[j], items[idx]
-        elif action == "reorder":
-            # Drag & Drop: vor/hinter einen anderen Titel setzen und dessen Gruppe übernehmen
-            target = clean_text(body.get("target"), 30)
-            if idx is None or target == symbol:
-                raise ValueError("Titel nicht in der Liste")
-            item = items.pop(idx)
-            t = next((i for i, it in enumerate(items) if it["symbol"] == target), None)
-            if t is None:
-                items.insert(idx, item)
-                raise ValueError("Ziel nicht in der Liste")
-            item["cls"], item["sub"] = items[t]["cls"], items[t].get("sub", "")
-            items.insert(t + (1 if body.get("pos") == "after" else 0), item)
-        elif action == "reset":
-            data["items"] = items = template_items()  # Startliste wiederherstellen
+        lists = data["lists"]
+        extra = {}
+
+        # --- Listen selbst
+        if action == "createList":
+            if len(lists) >= LIST_MAX:
+                raise ValueError(f"Höchstens {LIST_MAX} Listen")
+            lst = {"id": new_list_id({l["id"] for l in lists}), "name": list_name(body.get("name"), lists), "items": []}
+            lists.append(lst)
+            extra["created"] = lst["id"]
+        elif action == "renameList":
+            lst = find_list(lists, body.get("list"))
+            lst["name"] = list_name(body.get("name"), lists, skip=lst)
+        elif action == "deleteList":
+            lst = find_list(lists, body.get("list"))
+            if len(lists) == 1:
+                raise ValueError("Die letzte Liste kann man nicht löschen")
+            lists.remove(lst)
+        elif action == "moveList":
+            lst = find_list(lists, body.get("list"))
+            i = lists.index(lst)
+            j = i + (-1 if body.get("dir") == "up" else 1)
+            if 0 <= j < len(lists):
+                lists[i], lists[j] = lists[j], lists[i]
+
+        # --- Titel in einer Liste
         else:
-            raise ValueError("Unbekannte Aktion")
+            lst = find_list(lists, body.get("list"))
+            items = lst["items"]
+            idx = next((i for i, it in enumerate(items) if it["symbol"] == symbol), None)
+            if action == "add":
+                if not symbol:
+                    raise ValueError("Symbol fehlt")
+                if idx is None:
+                    if len(items) >= LIST_ITEMS_MAX:
+                        raise ValueError(f"Höchstens {LIST_ITEMS_MAX} Titel je Liste")
+                    items.append(new_item(body, symbol))
+            elif action == "remove":
+                if idx is not None:
+                    items.pop(idx)
+            elif action in ("copyTo", "moveTo"):
+                # In eine andere Liste übernehmen (Gruppe bleibt); steht der Titel dort schon, nur ggf. hier entfernen
+                if idx is None:
+                    raise ValueError("Titel nicht in der Liste")
+                dest = find_list(lists, body.get("to"))
+                if dest is lst:
+                    raise ValueError("Das ist dieselbe Liste")
+                if not any(it["symbol"] == symbol for it in dest["items"]):
+                    if len(dest["items"]) >= LIST_ITEMS_MAX:
+                        raise ValueError(f"Höchstens {LIST_ITEMS_MAX} Titel je Liste")
+                    dest["items"].append({**items[idx], "added": int(time.time())})
+                if action == "moveTo":
+                    items.pop(idx)
+            elif action == "regroup":
+                if idx is None:
+                    raise ValueError("Titel nicht in der Liste")
+                items[idx]["cls"] = clean_text(body.get("cls"), 40) or items[idx]["cls"]
+                items[idx]["sub"] = clean_text(body.get("sub"), 40)
+            elif action == "move":
+                # Innerhalb derselben Gruppe vor/hinter den Nachbarn schieben
+                if idx is None:
+                    raise ValueError("Titel nicht in der Liste")
+                step = -1 if body.get("dir") == "up" else 1
+                it = items[idx]
+                same = [i for i, x in enumerate(items) if x["cls"] == it["cls"] and x.get("sub", "") == it.get("sub", "")]
+                pos = same.index(idx)
+                if 0 <= pos + step < len(same):
+                    j = same[pos + step]
+                    items[idx], items[j] = items[j], items[idx]
+            elif action == "reorder":
+                # Drag & Drop: vor/hinter einen anderen Titel setzen und dessen Gruppe übernehmen
+                target = clean_text(body.get("target"), 30)
+                if idx is None or target == symbol:
+                    raise ValueError("Titel nicht in der Liste")
+                item = items.pop(idx)
+                t = next((i for i, it in enumerate(items) if it["symbol"] == target), None)
+                if t is None:
+                    items.insert(idx, item)
+                    raise ValueError("Ziel nicht in der Liste")
+                item["cls"], item["sub"] = items[t]["cls"], items[t].get("sub", "")
+                items.insert(t + (1 if body.get("pos") == "after" else 0), item)
+            elif action == "reset":
+                lst["items"] = template_items()  # diese Liste durch die Startliste ersetzen
+            else:
+                raise ValueError("Unbekannte Aktion")
         save_favs(user, data)
-        return favorites_payload(items)
+        return {**favorites_payload(data), **extra}
 
 
 DRAW_TYPES = {"trend": 2, "ray": 2, "hline": 1, "vline": 1, "rect": 2, "fib": 2, "measure": 2, "text": 1}
@@ -1047,37 +1134,61 @@ def save_prefs(user, prefs):
 # ---------------------------------------------------------------- Export / Import (je Benutzer)
 
 def export_all(user):
-    return {"app": "watchlist", "version": 3, "exported": int(time.time()), "user": user,
-            "favorites": load_favs(user)["items"], "drawings": load_drawings(user), "prefs": load_prefs(user)}
+    # "app" bleibt "watchlist" (Format der Sicherung, nicht der Name der App); ab Version 4 mit mehreren Listen
+    return {"app": "watchlist", "version": 4, "exported": int(time.time()), "user": user,
+            "lists": load_favs(user)["lists"], "drawings": load_drawings(user), "prefs": load_prefs(user)}
 
 
-def import_all(body, user):
-    """Ersetzt Favoriten, Zeichnungen (und Einstellungen, falls enthalten) durch den Inhalt einer Exportdatei."""
-    favs = body.get("favorites")
-    draws = body.get("drawings") or {}
-    if not isinstance(favs, list) or not isinstance(draws, dict):
-        raise ValueError("Keine gültige Exportdatei")
+def clean_items(favs):
     items, seen = [], set()
-    for it in favs[:1000]:
-        sym = clean_text((it or {}).get("symbol"), 30)
+    for it in favs[:LIST_ITEMS_MAX]:
+        if not isinstance(it, dict):
+            continue
+        sym = clean_text(it.get("symbol"), 30)
         if not SYMBOL_RE.match(sym) or sym in seen:
             continue
         seen.add(sym)
         items.append({"symbol": sym, "name": clean_text(it.get("name")) or sym, "type": clean_text(it.get("type"), 20).upper(),
                       "exchange": clean_text(it.get("exchange"), 40), "cls": clean_text(it.get("cls"), 40) or "Sonstige",
                       "sub": clean_text(it.get("sub"), 40), "added": int(it.get("added") or time.time())})
+    return items
+
+
+def import_all(body, user):
+    """Ersetzt Listen, Zeichnungen (und Einstellungen, falls enthalten) durch den Inhalt einer Exportdatei.
+    Versteht Sicherungen mit mehreren Listen ("lists", ab Version 4) und ältere mit einer ("favorites")."""
+    draws = body.get("drawings") or {}
+    raw = body.get("lists")
+    if raw is None and isinstance(body.get("favorites"), list):
+        raw = [{"name": DEFAULT_LIST_NAME, "items": body["favorites"]}]
+    if not isinstance(raw, list) or not raw or not isinstance(draws, dict):
+        raise ValueError("Keine gültige Exportdatei")
+    lists = []
+    for l in raw[:LIST_MAX]:
+        if not isinstance(l, dict) or not isinstance(l.get("items"), list):
+            continue
+        base = name = clean_text(l.get("name"), 40) or DEFAULT_LIST_NAME
+        n = 2
+        while any(x["name"].lower() == name.lower() for x in lists):  # doppelte Namen: "Depot (2)"
+            name, n = f"{base[:34]} ({n})", n + 1
+        lid = l.get("id") if LIST_ID_RE.match(str(l.get("id", ""))) and l.get("id") not in {x["id"] for x in lists} \
+            else new_list_id({x["id"] for x in lists})
+        lists.append({"id": lid, "name": name, "items": clean_items(l["items"])})
+    if not lists:
+        raise ValueError("Keine gültige Exportdatei")
     clean_draws = {}
     for sym, lst in list(draws.items())[:2000]:
         if SYMBOL_RE.match(str(sym)) and isinstance(lst, list) and lst:
             clean_draws[sym] = [clean_drawing(d) for d in lst[:DRAW_MAX] if isinstance(d, dict) and d.get("type") in DRAW_TYPES]
     prefs = clean_prefs(body["prefs"]) if isinstance(body.get("prefs"), dict) else None
     with fav_lock:
-        save_favs(user, {"items": items})
+        save_favs(user, {"lists": lists})
     with draw_lock:
         write_json(os.path.join(user_dir(user), "drawings.json"), clean_draws)
     if prefs is not None:
         save_prefs(user, prefs)
-    return {"favorites": len(items), "drawings": sum(len(v) for v in clean_draws.values()), "prefs": prefs is not None}
+    return {"lists": len(lists), "favorites": sum(len(l["items"]) for l in lists),
+            "drawings": sum(len(v) for v in clean_draws.values()), "prefs": prefs is not None}
 
 
 # ---------------------------------------------------------------- HTTP
@@ -1156,7 +1267,7 @@ class Handler(BaseHTTPRequestHandler):
                 cur = arg("cur").upper()
                 return self.send_json(quotes(syms, cur if CCY_RE.match(cur) else ""))
             if url.path == "/api/favorites":
-                return self.send_json(favorites_payload(load_favs(user)["items"]))
+                return self.send_json(favorites_payload(load_favs(user)))
             if url.path == "/api/status":
                 return self.send_json(guard.status())
             if url.path == "/api/live":

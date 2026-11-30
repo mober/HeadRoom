@@ -54,7 +54,8 @@ function renderResults(q) {
   resEl.innerHTML = results.map((r, i) => {
     const fav = isFav(r.symbol);
     const group = grp(r.cls) + (r.sub ? " · " + grp(r.sub) : "");
-    const add = L("Zu Favoriten", "Add to watchlist"), rem = L("Aus Favoriten entfernen", "Remove from watchlist");
+    const ln = esc(listName());
+    const add = L(`Zu „${ln}“ hinzufügen`, `Add to “${ln}”`), rem = L(`Aus „${ln}“ entfernen`, `Remove from “${ln}”`);
     return `<div class="res${i === active ? " active" : ""}" data-i="${i}" role="option" aria-selected="${i === active}">
         <button class="star${fav ? " on" : ""}" type="button" data-fav="${i}" aria-label="${fav ? rem : add}" title="${fav ? rem : add + " (" + esc(group) + ")"}">${fav ? "★" : "☆"}</button>
         <span class="sym">${esc(dsym(r.symbol))}</span>

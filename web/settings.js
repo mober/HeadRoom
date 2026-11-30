@@ -95,12 +95,12 @@ function renderDrawer() {
 
     <section class="set-sec">
       <h3>${L("Daten", "Data")}</h3>
-      <p>${L("Sicherung von Favoriten, Zeichnungen und Einstellungen deines Kontos als Datei. Import ersetzt den Stand in deinem Konto.",
-        "Back up your account’s watchlist, drawings and settings as a file. Import replaces what is in your account.")}</p>
+      <p>${L("Sicherung aller Listen, Zeichnungen und Einstellungen deines Kontos als Datei. Import ersetzt den Stand in deinem Konto.",
+        "Back up all lists, drawings and settings of your account as a file. Import replaces what is in your account.")}</p>
       <div class="set-btns">
         <button type="button" class="btn" id="exportBtn">${L("Exportieren", "Export")}</button>
         <button type="button" class="btn" id="importBtn">${L("Importieren …", "Import …")}</button>
-        <button type="button" class="btn" id="resetFavsBtn" title="${L("Ersetzt deine Favoriten durch die Startliste dieser Seite. Zeichnungen bleiben.", "Replaces your watchlist with this site’s starter list. Drawings are kept.")}">${L("Startliste wiederherstellen", "Restore starter list")}</button>
+        <button type="button" class="btn" id="resetFavsBtn" title="${esc(L(`Ersetzt die Titel der aktuellen Liste „${listName()}“ durch die Startliste dieser Seite. Andere Listen und Zeichnungen bleiben.`, `Replaces the symbols in the current list “${listName()}” with this site’s starter list. Other lists and drawings are kept.`))}">${L("Startliste wiederherstellen", "Restore starter list")}</button>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
       </div>
     </section>
@@ -214,7 +214,8 @@ $("drawerBody").addEventListener("click", (e) => {
   }
   if (e.target.id === "exportBtn") return exportData();
   if (e.target.id === "resetFavsBtn") {
-    if (!confirm(L("Deine Favoriten durch die Startliste ersetzen? Deine Zeichnungen bleiben erhalten.", "Replace your watchlist with the starter list? Your drawings are kept."))) return;
+    if (!confirm(L(`Die Titel der Liste „${listName()}“ durch die Startliste ersetzen?\n\nAndere Listen und deine Zeichnungen bleiben erhalten.`,
+      `Replace the symbols in the list “${listName()}” with the starter list?\n\nOther lists and your drawings are kept.`))) return;
     resetFavsToTemplate().then(() => toast(L("Startliste wiederhergestellt", "Starter list restored"))).catch((err) => toast(err.message));
     return;
   }
@@ -254,7 +255,8 @@ async function exportData() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     const nd = Object.values(data.drawings || {}).reduce((s, l) => s + l.length, 0);
-    toast(L(`Exportiert: ${data.favorites.length} Favoriten, ${nd} Zeichnungen`, `Exported: ${data.favorites.length} symbols, ${nd} drawings`));
+    const nl = data.lists.length, nf = data.lists.reduce((s, l) => s + l.items.length, 0);
+    toast(L(`Exportiert: ${nl} ${nl === 1 ? "Liste" : "Listen"} mit ${nf} Titeln, ${nd} Zeichnungen`, `Exported: ${nl} ${nl === 1 ? "list" : "lists"} with ${nf} symbols, ${nd} drawings`));
   } catch (err) { toast(L("Export fehlgeschlagen: ", "Export failed: ") + err.message); }
 }
 
@@ -262,11 +264,14 @@ async function importData(file) {
   if ($("importFile")) $("importFile").value = ""; // gleiche Datei später erneut wählbar
   let data;
   try { data = JSON.parse(await file.text()); } catch (err) { return toast(L("Die Datei ist kein gültiges JSON", "The file is not valid JSON")); }
-  if (!data || data.app !== "watchlist" || !Array.isArray(data.favorites)) return toast(L("Das ist keine Sicherung dieser Watchlist", "This is not a backup of this watchlist"));
+  // Ab Version 4 mehrere Listen ("lists"), ältere Sicherungen haben eine Liste ("favorites")
+  const lists = data && Array.isArray(data.lists) ? data.lists : data && Array.isArray(data.favorites) ? [{ name: "Watchlist", items: data.favorites }] : null;
+  if (!data || data.app !== "watchlist" || !lists) return toast(L("Das ist keine Sicherung von Headroom", "This is not a Headroom backup"));
   const nd = Object.values(data.drawings || {}).reduce((s, l) => s + (Array.isArray(l) ? l.length : 0), 0);
+  const nf = lists.reduce((s, l) => s + (Array.isArray(l.items) ? l.items.length : 0), 0);
   const when = new Date((data.exported || 0) * 1000).toLocaleDateString(LOCALE);
-  if (!confirm(L(`Sicherung vom ${when} laden?\n\n${data.favorites.length} Favoriten und ${nd} Zeichnungen ersetzen die Favoriten und Zeichnungen in deinem Konto.`,
-    `Load backup from ${when}?\n\n${data.favorites.length} symbols and ${nd} drawings will replace the watchlist and drawings in your account.`))) return;
+  if (!confirm(L(`Sicherung vom ${when} laden?\n\n${lists.length} ${lists.length === 1 ? "Liste" : "Listen"} mit ${nf} Titeln und ${nd} Zeichnungen ersetzen alle Listen und Zeichnungen in deinem Konto.`,
+    `Load backup from ${when}?\n\n${lists.length} ${lists.length === 1 ? "list" : "lists"} with ${nf} symbols and ${nd} drawings will replace all lists and drawings in your account.`))) return;
   // Einstellungen: neue Sicherungen haben "prefs" (localStorage-Schlüssel), ältere "settings" (Objekt)
   let prefs = data.prefs && typeof data.prefs === "object" ? data.prefs : null;
   if (!prefs && data.settings) {
@@ -277,8 +282,8 @@ async function importData(file) {
     if (lang && lang !== "system") prefs.lang = lang;
   }
   try {
-    const r = await api("api/import", { favorites: data.favorites, drawings: data.drawings || {}, ...(prefs ? { prefs } : {}) });
-    toast(L(`Geladen: ${r.favorites} Favoriten, ${r.drawings} Zeichnungen`, `Loaded: ${r.favorites} symbols, ${r.drawings} drawings`));
+    const r = await api("api/import", { lists, drawings: data.drawings || {}, ...(prefs ? { prefs } : {}) });
+    toast(L(`Geladen: ${r.lists} ${r.lists === 1 ? "Liste" : "Listen"} mit ${r.favorites} Titeln, ${r.drawings} Zeichnungen`, `Loaded: ${r.lists} ${r.lists === 1 ? "list" : "lists"} with ${r.favorites} symbols, ${r.drawings} drawings`));
     try { sessionStorage.removeItem("prefsReload"); } catch (err) {}
     setTimeout(() => location.reload(), 800); // übernimmt beim Neuladen auch die Einstellungen aus dem Konto
   } catch (err) { toast(L("Import fehlgeschlagen: ", "Import failed: ") + err.message); }

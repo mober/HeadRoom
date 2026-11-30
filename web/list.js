@@ -2,7 +2,7 @@
 // Favoritenliste links: laden, rendern, Gruppen, Sortieren, Drag & Drop, Menü je Zeile und Kurse (alle 60 s).
 // Favoriten liegen je Benutzer auf dem Server (data/users/<name>/favorites.json); neue Benutzer starten mit der Startliste.
 
-const favApi = (body) => api("api/favorites", body);
+const favApi = (body) => api("api/favorites", { list: state.listId, ...body }); // Titel-Aktionen gelten für die aktive Liste
 
 async function loadFavs() {
   setFavs(await api("api/favorites"));
@@ -13,8 +13,12 @@ async function resetFavsToTemplate() {
   refreshQuotes();
 }
 function setFavs(d) {
-  state.favs = d.items;
+  state.lists = d.lists;
   state.classOrder = d.classOrder;
+  if (!activeList()) state.listId = state.lists[0].id; // gelöscht oder auf diesem Gerät noch keine gewählt
+  store.set("activeList", state.listId);
+  state.favs = activeList().items;
+  renderListHead();
   renderList();
   renderStarters();
   syncStars();
@@ -23,7 +27,7 @@ function setFavs(d) {
 async function addFav(item) {
   try {
     setFavs(await favApi({ action: "add", ...item }));
-    toast(L(`${item.name || item.symbol} gespeichert`, `${item.name || item.symbol} added`));
+    toast(L(`${item.name || item.symbol} zu „${listName()}“ hinzugefügt`, `${item.name || item.symbol} added to “${listName()}”`));
     refreshQuotes();
   } catch (e) { toast(L("Speichern fehlgeschlagen: ", "Could not save: ") + e.message); }
 }
@@ -31,10 +35,84 @@ async function removeFav(sym) {
   const name = favOf(sym)?.name || sym;
   try {
     setFavs(await favApi({ action: "remove", symbol: sym }));
-    toast(L(`${name} entfernt`, `${name} removed`));
+    toast(L(`${name} aus „${listName()}“ entfernt`, `${name} removed from “${listName()}”`));
   } catch (e) { toast(L("Entfernen fehlgeschlagen: ", "Could not remove: ") + e.message); }
 }
 function toggleFav(item) { return isFav(item.symbol) ? removeFav(item.symbol) : addFav(item); }
+
+// ---------- Mehrere Listen: Auswahl über der Liste („Depot ▾“), anlegen, umbenennen, sortieren, löschen
+
+function renderListHead() {
+  $("listName").textContent = listName();
+  $("listBtn").title = L("Liste wechseln oder verwalten", "Switch or manage lists");
+}
+
+function switchList(id) {
+  if (id === state.listId) return;
+  state.listId = id;
+  setFavs({ lists: state.lists, classOrder: state.classOrder });
+  refreshQuotes(); // Kurse nur der aktiven Liste laden
+  $("list").scrollTop = 0;
+}
+
+async function listAction(body, okMsg) {
+  try {
+    const d = await api("api/favorites", body);
+    if (d.created) state.listId = d.created; // neue Liste gleich öffnen
+    setFavs(d);
+    refreshQuotes();
+    if (okMsg) toast(okMsg);
+  } catch (err) { toast(err.message); }
+}
+
+function openListMenu() {
+  const m = $("menu"), many = state.lists.length > 1, i = state.lists.indexOf(activeList());
+  m.innerHTML = state.lists.map((l) =>
+    `<button type="button" role="menuitemradio" data-list="${esc(l.id)}" aria-checked="${l.id === state.listId}">${esc(l.name)}<span class="n">${l.items.length}</span></button>`).join("") +
+    `<hr><button type="button" data-lact="new">＋ ${L("Neue Liste …", "New list …")}</button>
+    <button type="button" data-lact="rename">${L("Umbenennen …", "Rename …")}</button>` +
+    (many ? `${i > 0 ? `<button type="button" data-lact="up">↑ ${L("Liste nach oben", "Move list up")}</button>` : ""}
+      ${i < state.lists.length - 1 ? `<button type="button" data-lact="down">↓ ${L("Liste nach unten", "Move list down")}</button>` : ""}
+      <hr><button type="button" data-lact="delete" class="danger">${L("Liste löschen …", "Delete list …")}</button>` : "");
+  m.onclick = (ev) => {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (b.dataset.list) { closeMenu(); return switchList(b.dataset.list); }
+    const act = b.dataset.lact, cur = activeList();
+    if (act === "new" || act === "rename") return openListNameForm(act);
+    closeMenu();
+    if (act === "up" || act === "down") return listAction({ action: "moveList", list: cur.id, dir: act });
+    if (act === "delete" && confirm(L(`Liste „${cur.name}“ mit ${cur.items.length} Titeln löschen?\n\nZeichnungen bleiben erhalten, auch für Titel, die nur in dieser Liste stehen.`,
+      `Delete the list “${cur.name}” with ${cur.items.length} symbols?\n\nDrawings are kept, even for symbols that are only in this list.`))) {
+      listAction({ action: "deleteList", list: cur.id }, L(`Liste „${cur.name}“ gelöscht`, `List “${cur.name}” deleted`));
+    }
+  };
+  placeMenu($("listBtn"));
+}
+
+function openListNameForm(act) {
+  const m = $("menu"), rename = act === "rename";
+  m.innerHTML = `<form id="listForm">
+      <strong>${rename ? L("Liste umbenennen", "Rename list") : L("Neue Liste", "New list")}</strong>
+      <label>${L("Name", "Name")}<input name="name" value="${rename ? esc(listName()) : ""}" required maxlength="40" autocomplete="off"
+        placeholder="${L("z. B. Depot, Beobachten, Dividenden", "e.g. Portfolio, Watching, Dividends")}"></label>
+      <button class="ok" type="submit">${rename ? L("Umbenennen", "Rename") : L("Anlegen", "Create")}</button>
+    </form>`;
+  m.onclick = null;
+  $("listForm").onsubmit = (e) => {
+    e.preventDefault();
+    const name = new FormData(e.target).get("name").trim();
+    closeMenu();
+    if (rename) listAction({ action: "renameList", list: state.listId, name });
+    else listAction({ action: "createList", name }, L(`Liste „${name}“ angelegt – über ☆ oder ⋯ füllen`, `List “${name}” created – fill it via ☆ or ⋯`));
+  };
+  placeMenu($("listBtn"));
+  const inp = m.querySelector("input");
+  inp.focus();
+  inp.select();
+}
+
+$("listBtn").addEventListener("click", (e) => { e.stopPropagation(); openListMenu(); });
 
 function classesInUse() {
   const used = [...new Set(state.favs.map((f) => f.cls))];
@@ -111,7 +189,8 @@ function renderList() {
   $("count").textContent = state.favs.length ? `${state.favs.length} ${L("Titel", state.favs.length === 1 ? "symbol" : "symbols")}` : "";
   $("sortBtn").textContent = "⇅ " + SORTS.find(([k]) => k === state.sort)[2] + (state.grouped ? "" : L(" · ohne Gruppen", " · ungrouped"));
   if (!state.favs.length) {
-    $("list").innerHTML = `<div style="padding:16px" class="muted">${L("Noch keine Favoriten. Such oben nach einem Titel und klick auf ☆ – oder starte mit:", "Your watchlist is empty. Search for a symbol above and click ☆ – or start with:")}</div>
+    $("list").innerHTML = `<div style="padding:16px" class="muted">${esc(L(`„${listName()}“ ist noch leer. Such oben nach einem Titel und klick auf ☆, kopier Titel aus einer anderen Liste (⋯) – oder starte mit:`,
+      `“${listName()}” is empty. Search for a symbol above and click ☆, copy symbols from another list (⋯) – or start with:`))}</div>
       <div class="chips" id="starterSide" style="padding:0 16px"></div>`;
     renderStarters();
     return;
@@ -243,16 +322,42 @@ function openRowMenu(sym, anchor) {
   const m = $("menu");
   m.innerHTML = `<button type="button" data-act="up">↑ ${L("Nach oben", "Move up")}</button>
     <button type="button" data-act="down">↓ ${L("Nach unten", "Move down")}</button>
-    <button type="button" data-act="regroup">${L("Gruppe ändern …", "Change group …")}</button>
-    <hr><button type="button" data-act="remove" class="danger">${L("Aus Favoriten entfernen", "Remove from watchlist")}</button>`;
+    <button type="button" data-act="regroup">${L("Gruppe ändern …", "Change group …")}</button>` +
+    (state.lists.length > 1 ? `<hr><button type="button" data-act="copyTo">${L("In andere Liste kopieren …", "Copy to another list …")}</button>
+    <button type="button" data-act="moveTo">${L("In andere Liste verschieben …", "Move to another list …")}</button>` : "") +
+    `<hr><button type="button" data-act="remove" class="danger">${esc(L(`Aus „${listName()}“ entfernen`, `Remove from “${listName()}”`))}</button>`;
   m.onclick = async (e) => {
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (!act) return;
     if (act === "regroup") return openRegroup(sym, anchor);
+    if (act === "copyTo" || act === "moveTo") return openListPick(sym, anchor, act);
     closeMenu();
     if (act === "remove") return removeFav(sym);
     try { setFavs(await favApi({ action: "move", symbol: sym, dir: act })); }
     catch (err) { toast(err.message); }
+  };
+  placeMenu(anchor);
+}
+
+// Zielliste fürs Kopieren/Verschieben wählen
+function openListPick(sym, anchor, act) {
+  const m = $("menu"), f = favOf(sym);
+  const others = state.lists.filter((l) => l.id !== state.listId);
+  m.innerHTML = `<div class="menu-head">${act === "moveTo" ? L("Verschieben nach", "Move to") : L("Kopieren nach", "Copy to")}</div>` +
+    others.map((l) => {
+      const has = l.items.some((x) => x.symbol === sym);
+      return `<button type="button" data-to="${esc(l.id)}">${esc(l.name)}${has ? `<span class="n">${L("schon drin", "already there")}</span>` : ""}</button>`;
+    }).join("");
+  m.onclick = async (e) => {
+    const b = e.target.closest("[data-to]");
+    if (!b) return;
+    closeMenu();
+    const dest = state.lists.find((l) => l.id === b.dataset.to);
+    try {
+      setFavs(await favApi({ action: act, symbol: sym, to: dest.id }));
+      toast(act === "moveTo" ? L(`${f.name} → „${dest.name}“ verschoben`, `${f.name} moved to “${dest.name}”`)
+        : L(`${f.name} → „${dest.name}“ kopiert`, `${f.name} copied to “${dest.name}”`));
+    } catch (err) { toast(err.message); }
   };
   placeMenu(anchor);
 }

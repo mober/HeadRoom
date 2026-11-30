@@ -56,18 +56,29 @@ Zeichnungen gelten je Titel für alle Zeitrahmen und liegen in `data/drawings.js
 
 - `/` springt in die Suche, Pfeiltasten + Enter wählen einen Treffer, ☆ speichert ihn.
 - Pfeiltasten ↑/↓ (außerhalb der Suche) wandern durch die Favoriten.
-- ⋯ an jeder Zeile: verschieben, Gruppe ändern (eigene Gruppen möglich), entfernen.
+- ⋯ an jeder Zeile: verschieben, Gruppe ändern (eigene Gruppen möglich), in eine andere Liste kopieren/verschieben, entfernen.
+- **Mehrere Listen:** Der Name über der Liste („Watchlist ▾“) wählt die Liste und legt neue an, benennt um, sortiert
+  und löscht (bis 50 Listen, je 1.000 Titel; die letzte Liste bleibt). Ein Titel darf in mehreren Listen stehen,
+  Zeichnungen gelten je Titel in allen Listen. ☆ bezieht sich auf die aktive Liste; welche aktiv ist, merkt sich jedes
+  Gerät (`localStorage.activeList`). Kurse werden nur für die aktive Liste geladen.
 - Kurse in der Liste alle 60 s (Sammelabfrage `spark` à 20 Titel, Futures einzeln alle 2 Min.), Chart alle 60 s neu.
 - Live-Kurs des geöffneten Titels (`/api/live`): alle 5 s bei offenem Markt, 15 s vor-/nachbörslich, 5 Min. bei
   geschlossener Börse; Status „Handel läuft / Börse geschlossen · Stand …“ unter dem Kurs.
 - Schutz vor dem Yahoo-Limit: nach HTTP 429 pausiert der Server alle Anfragen (60 s, verdoppelt bis 15 Min.) und
   liefert die letzten bekannten Werte; Hinweis in der Seitenleiste. Anfragen der letzten Stunde: Menü ☰ → Über bzw. `/api/status`.
 
+## Tests
+
+```bash
+python3 -m unittest discover -s tests     # Listen, Migration, Export/Import – ohne Netz, mit temporärem Datenordner
+```
+
 ## Aufbau
 
 - `server.py` – HTTP-Server mit Cache; Endpoints `/api/search?q=`, `/api/chart?symbol=&interval=5m|15m|1h|1d|1wk|1mo&ext=1`,
   `/api/quotes?symbols=a,b` (Kurs, Tagesänderung, 1-Monats-Sparkline), `/api/live`, `GET/POST /api/favorites`
-  (Aktionen add, remove, regroup, move, reorder, reset), `GET/POST /api/drawings`, `GET /api/export`, `POST /api/import`.
+  (Listen: createList, renameList, deleteList, moveList; Titel mit `list`: add, remove, regroup, move, reorder,
+  copyTo, moveTo, reset), `GET/POST /api/drawings`, `GET /api/export`, `POST /api/import`.
   `&cur=EUR` an `/api/chart` und `/api/quotes` rechnet um (`chart_in`, `quote_in`, Wechselkurse `<SRC><DST>=X`,
   Pence/Cent über `MINOR_CCY`). Einordnung in Gruppen: `classify()`.
 - **Benutzerkonten:** Alle `/api/*` außer `/api/login`, `/api/logout`, `/api/me` verlangen eine Anmeldung (Cookie
@@ -76,8 +87,9 @@ Zeichnungen gelten je Titel für alle Zeitrahmen und liegen in `data/drawings.js
   Beim ersten Start legt der Server **`admin:admin`** an (`mustChange`, Hinweis in der App). Login-Bremse: 5 Fehlversuche
   je IP in 10 Min. Admins verwalten Benutzer im Menü ☰ (`/api/users`: add, reset, role, delete); jeder ändert sein
   Passwort selbst (`/api/me/password`, meldet andere Geräte ab).
-- **Daten je Benutzer:** `data/users/<name>/favorites.json`, `drawings.json`, `prefs.json`. Neue Benutzer starten mit
-  der Startliste `data/favorites.json` (aus `DEFAULT_FAVS`). Einstellungen (Sprache, Design, Farbschema, Währung,
+- **Daten je Benutzer:** `data/users/<name>/favorites.json` (`{"lists": [{id, name, items}]}`; das alte Format mit nur
+  `items` wird beim ersten Laden zur Liste „Watchlist“, Kopie in `favorites.v1.json`), `drawings.json`, `prefs.json`.
+  Neue Benutzer starten mit einer Liste „Watchlist“ aus der Startliste `data/favorites.json` (aus `DEFAULT_FAVS`). Einstellungen (Sprache, Design, Farbschema, Währung,
   Chart-Standard, Sortierung …) liegen weiter im localStorage, `web/account.js` gleicht sie nach dem Login mit
   `/api/me/prefs` ab (Server gewinnt, Änderungen alle 2 s zurück; Liste `SYNC_KEYS`) und löscht sie beim Abmelden vom Gerät.
 - `web/index.html`, `web/style.css` – Oberfläche ohne Build-Schritt. Skripte (klassisch, teilen sich den globalen Bereich, Reihenfolge in `index.html`):

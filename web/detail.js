@@ -156,7 +156,7 @@ function syncStars() {
   const s = $("vStar");
   s.textContent = on ? "★" : "☆";
   s.classList.toggle("on", on);
-  s.title = on ? L("Aus Favoriten entfernen", "Remove from watchlist") : L("Zu Favoriten hinzufügen", "Add to watchlist");
+  s.title = on ? L(`Aus „${listName()}“ entfernen`, `Remove from “${listName()}”`) : L(`Zu „${listName()}“ hinzufügen`, `Add to “${listName()}”`);
   s.setAttribute("aria-label", s.title);
   if (on || state.current.cls) renderHeadMetaOnly();
 }
