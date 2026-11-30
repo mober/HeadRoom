@@ -607,6 +607,9 @@ body.side-hidden .side { display: none; }
   padding-right: 240px;
 }
 .legend b { font-weight: 600; }
+.legend .lg-sym { display: none; }
+.chart-wrap:fullscreen .legend .lg-sym { display: inline; font-size: 14px; }
+.chart-wrap:fullscreen .legend .lg-sym b { font-weight: 700; }
 .legend .ma { display: inline-flex; align-items: center; gap: 4px; }
 .legend .dot { width: 8px; height: 2px; border-radius: 1px; display: inline-block; }
 .chart-msg {

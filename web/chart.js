@@ -331,7 +331,10 @@ function updateLegend(param) {
     const j = idx - (BB_N - 1), u = bbData?.upper[j], md = bbData?.mid[j], lw = bbData?.lower[j];
     return u ? `<span class="ma"><span class="dot" style="background:${BB_COLOR}"></span>BB ${BB_N} ${BB_K} <b class="num">${price(u.value, t)}</b> <b class="num">${price(md.value, t)}</b> <b class="num">${price(lw.value, t)}</b></span>` : "";
   })();
-  el.innerHTML = `<span class="num">${L("Ö", "O")} <b>${price(k.open, t)}</b> H <b>${price(k.high, t)}</b> ${L("T", "L")} <b>${price(k.low, t)}</b> ${L("S", "C")} <b class="${tone(ch)}">${price(k.close, t)}</b>
+  // Titel und Zeitrahmen – nur im Vollbild sichtbar (CSS), sonst steht beides schon im Kopf über dem Chart
+  const cur = state.current, tfName = TFS.find(([key]) => key === state.tf)?.[1] || "";
+  const head = cur ? `<span class="lg-sym"><b>${esc(dsym(cur.symbol))}</b> ${esc(dname(cur.name) || "")} · ${esc(tfName)}</span>` : "";
+  el.innerHTML = head + `<span class="num">${L("Ö", "O")} <b>${price(k.open, t)}</b> H <b>${price(k.high, t)}</b> ${L("T", "L")} <b>${price(k.low, t)}</b> ${L("S", "C")} <b class="${tone(ch)}">${price(k.close, t)}</b>
       <span class="${tone(ch)}">${pct(ch)}</span>${k.volume ? ` · Vol. <b>${compact(k.volume)}</b>` : ""}</span>${mas}`;
   if (typeof oscLegend === "function") oscLegend(idx);
 }
