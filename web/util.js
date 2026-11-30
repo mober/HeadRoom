@@ -86,7 +86,9 @@ function toast(msg) {
 }
 
 function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
-const isMobile = () => matchMedia("(max-width: 760px)").matches;
+// Handy-Ansicht (Liste oder Chart, nie beides): schmale Fenster und Handys im Querformat
+const MOBILE_MQ = "(max-width: 760px), (max-height: 520px) and (pointer: coarse)";
+const isMobile = () => matchMedia(MOBILE_MQ).matches;
 
 // Kontextmenü (#menu) – genutzt von Liste, Sortierung und Benutzermenü (account.js)
 function closeMenu() { $("menu").hidden = true; }

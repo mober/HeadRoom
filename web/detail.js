@@ -193,4 +193,16 @@ function openSymbol(item, fromHash) {
 }
 
 $("back").addEventListener("click", () => document.body.classList.remove("show-main"));
+
+// Watchlist ein-/ausblenden (nur breite Ansicht) – mehr Platz für den Chart, Wahl wird gemerkt
+function setSideHidden(hide) {
+  document.body.classList.toggle("side-hidden", hide);
+  const b = $("sideToggle"), t = hide ? L("Watchlist einblenden", "Show watchlist") : L("Watchlist ausblenden", "Hide watchlist");
+  b.setAttribute("aria-pressed", hide);
+  b.title = t;
+  b.setAttribute("aria-label", t);
+  store.set("sideHidden", hide);
+}
+$("sideToggle").addEventListener("click", () => setSideHidden(!document.body.classList.contains("side-hidden")));
+setSideHidden(store.get("sideHidden", false));
 $("home").addEventListener("click", (e) => { e.preventDefault(); document.body.classList.remove("show-main"); });

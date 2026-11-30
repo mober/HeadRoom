@@ -399,6 +399,9 @@ h1, h2 { margin: 0; }
 .view { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 520px; }
 .view-head { display: flex; align-items: flex-start; gap: 12px; }
 .back { display: none; }
+.side-toggle { flex: none; }
+.side-toggle[aria-pressed="true"] { color: var(--accent); }
+body.side-hidden .side { display: none; }
 .title { flex: 1; min-width: 0; }
 .title-row { display: flex; align-items: center; gap: 6px; }
 .title h1 { font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -466,7 +469,7 @@ h1, h2 { margin: 0; }
 }
 .osc-legend .dot { width: 8px; height: 2px; border-radius: 1px; display: inline-block; }
 .osc-legend b { font-weight: 600; }
-.chart.drawing { cursor: copy; }
+.chart.drawing { cursor: copy; touch-action: none; } /* beim Zeichnen per Finger nicht die Seite scrollen */
 
 /* ---------- Zeichenwerkzeuge ---------- */
 .draw-bar {
@@ -783,8 +786,8 @@ table.users td.acts { text-align: right; white-space: nowrap; }
 table.users select { padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--text); font: inherit; font-size: 12px; }
 #acctWarn a { color: inherit; font-weight: 600; }
 
-/* ---------- Mobil ---------- */
-@media (max-width: 760px) {
+/* ---------- Mobil (gleiche Bedingung wie MOBILE_MQ in util.js) ---------- */
+@media (max-width: 760px), (max-height: 520px) and (pointer: coarse) {
   .top { padding: 8px 16px; gap: 10px; }
   .brand span { display: none; }
   .user-btn { padding: 0 9px; }
@@ -792,6 +795,7 @@ table.users select { padding: 3px 6px; border: 1px solid var(--line); border-rad
   .side { width: 100%; border-right: 0; }
   .main { display: none; padding: 12px 16px; }
   body.show-main .side { display: none; }
+  body.side-hidden:not(.show-main) .side { display: flex; }
   body.show-main .main { display: block; }
   .back { display: block; }
   .row { grid-template-columns: 1fr 56px 88px 22px; }
@@ -801,4 +805,10 @@ table.users select { padding: 3px 6px; border: 1px solid var(--line); border-rad
   .chart-wrap.has-osc { height: 78vh; min-height: 460px; }
   .price .px { font-size: 20px; }
   .title h1 { font-size: 17px; }
+  .side-toggle { display: none; }
+}
+/* Handy quer: Chart so hoch wie der Bildschirm (nach kurzem Scrollen voll sichtbar) */
+@media (max-height: 520px) and (pointer: coarse) {
+  .chart-wrap { height: calc(100dvh - 16px); min-height: 240px; }
+  .chart-wrap.has-osc { height: calc(100dvh - 16px); min-height: 320px; }
 }

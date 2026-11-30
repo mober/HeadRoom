@@ -303,6 +303,8 @@ function setTool(tool) {
   const free = tool === "cursor";
   chart.applyOptions({ handleScroll: { pressedMouseMove: free, horzTouchDrag: free }, handleScale: { pinch: free } });
   $("chart").classList.toggle("drawing", !free);
+  if ((tool === "hline" || tool === "vline") && matchMedia("(pointer: coarse)").matches)
+    toast(L("Finger auflegen und die Linie an die gewünschte Stelle ziehen", "Touch and drag the line to where you want it"));
   renderBar();
   redraw();
 }
@@ -412,6 +414,13 @@ $("chart").addEventListener("pointerdown", (e) => {
       if (!t || !t.trim()) return setTool("cursor");
       return finish("text", [pt], { text: t.trim().slice(0, 300) });
     }
+    // Finger: Linie folgt dem Finger (Kurs/Datum an der Achse), gesetzt wird beim Loslassen –
+    // sonst landet sie blind dort, wo der Finger zuerst aufkam
+    if (e.pointerType !== "mouse") {
+      draw.pending = { type: draw.tool, points: [pt], hover: pt, place: true };
+      try { $("chart").setPointerCapture(e.pointerId); } catch (err) {}
+      return redraw();
+    }
     return finish(draw.tool, [pt]);
   }
   if (!draw.pending) {
@@ -423,14 +432,20 @@ $("chart").addEventListener("pointerdown", (e) => {
 }, true);
 
 $("chart").addEventListener("pointermove", (e) => {
-  if (!draw.pending || !chart) return;
+  const pd = draw.pending;
+  if (!pd || !chart) return;
   const p = localXY(e);
+  if (pd.place) { const sz = paneSize(); p.x = Math.min(sz.W, Math.max(0, p.x)); p.y = Math.min(sz.H, Math.max(0, p.y)); }
   const pt = fromXY(p.x, p.y, true);
-  if (pt) { draw.pending.hover = pt; redraw(); }
+  if (!pt) return;
+  pd.hover = pt;
+  if (pd.place) pd.points[0] = pt;
+  redraw();
 });
 
 $("chart").addEventListener("pointerup", (e) => {
   const pd = draw.pending;
+  if (pd && pd.place) return finish(pd.type, [pd.points[0]]);
   if (!pd || !pd.fresh) return;
   pd.fresh = false;
   // Gezogen statt geklickt → Zeichnung direkt am Loslassen beenden
@@ -439,6 +454,10 @@ $("chart").addEventListener("pointerup", (e) => {
     const pt = fromXY(p.x, p.y, true);
     if (pt) finish(pd.type, [pd.points[0], pt]);
   }
+});
+
+$("chart").addEventListener("pointercancel", () => {
+  if (draw.pending && draw.pending.place) { draw.pending = null; redraw(); }
 });
 
 // Vorhandene Zeichnung anklicken, verschieben oder an den Griffen ändern
