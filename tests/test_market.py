@@ -185,6 +185,62 @@ class FourHourTest(unittest.TestCase):
         self.assertEqual((d["interval"], len(d["candles"]), d["intraday"]), ("4h", 2, True))
 
 
+class FactsTest(unittest.TestCase):
+    """Kennzahlen unter dem Chart: Dividendenrendite aus den Dividenden der letzten 12 Monate, KGV und
+    Marktkapitalisierung aus Yahoos Zeitreihen; fehlende Werte fallen einfach weg."""
+    NOW = 1_800_000_000
+
+    def run_facts(self, chart, fund=None, cur="", fund_error=False):
+        def fake_fund(sym):
+            if fund_error:
+                raise UpstreamError("weg")
+            return fund or {}
+        rates = {("GBP", "EUR"): 1.2}
+        with mock.patch.object(fx, "chart", return_value={"time": self.NOW, **chart}), \
+             mock.patch.object(fx, "fundamentals", side_effect=fake_fund), \
+             mock.patch.object(fx, "FxSeries", side_effect=lambda s, d, tf: mock.Mock(current=lambda: rates[(s, d)])):
+            return fx.facts_in("X", cur)
+
+    def test_dividend_yield_counts_only_last_twelve_months(self):
+        divs = [[self.NOW - 400 * 86400, 5.0], [self.NOW - 200 * 86400, 1.0], [self.NOW - 20 * 86400, 1.5]]
+        f = self.run_facts({"type": "EQUITY", "price": 50, "currency": "USD", "dividends": divs})
+        self.assertAlmostEqual(f["divYield"], 5.0)
+
+    def test_pence_dividends_match_pence_price(self):
+        f = self.run_facts({"type": "EQUITY", "price": 104.65, "currency": "GBp", "dividends": [[self.NOW - 86400, 3.9]]},
+                           {"marketCap": 23.8e9, "marketCapCurrency": "GBP"})
+        self.assertAlmostEqual(f["divYield"], 3.9 / 104.65 * 100)
+        self.assertEqual((f["marketCap"], f["marketCapCurrency"]), (23.8e9, "GBP"))
+
+    def test_market_cap_converted_to_view_currency(self):
+        f = self.run_facts({"type": "EQUITY", "price": 1, "currency": "GBp"}, {"marketCap": 10e9, "marketCapCurrency": "GBP", "pe": 12.5}, cur="EUR")
+        self.assertEqual((f["marketCap"], f["marketCapCurrency"], f["pe"]), (12e9, "EUR", 12.5))
+
+    def test_negative_pe_and_missing_fundamentals_are_left_out(self):
+        self.assertNotIn("pe", self.run_facts({"type": "EQUITY", "price": 1}, {"pe": -3}))
+        f = self.run_facts({"type": "EQUITY", "price": 1}, fund_error=True)
+        self.assertEqual(f, {"symbol": "X", "divYield": 0.0})
+
+    def test_crypto_and_index_get_no_yield_or_pe(self):
+        for typ in ("CRYPTOCURRENCY", "INDEX"):
+            self.assertEqual(self.run_facts({"type": typ, "price": 100}, {"pe": 10, "marketCap": 1}), {"symbol": "X"})
+
+
+class FundamentalsTest(unittest.TestCase):
+    def test_takes_latest_value_of_each_series(self):
+        raw = {"timeseries": {"result": [
+            {"meta": {"type": ["trailingMarketCap"]}, "trailingMarketCap": [
+                {"asOfDate": "2026-11-27", "currencyCode": "USD", "reportedValue": {"raw": 3.4e12}},
+                None, {"asOfDate": "2026-11-20", "currencyCode": "USD", "reportedValue": {"raw": 3.1e12}}]},
+            {"meta": {"type": ["trailingPeRatio"]}, "trailingPeRatio": [{"asOfDate": "2026-11-27", "reportedValue": {"raw": 13.85}}]},
+            {"meta": {"type": ["trailingPeRatio"]}},
+        ]}}
+        market.cache.data.clear()
+        with mock.patch.object(market, "yahoo", return_value=raw):
+            f = market.fundamentals("GOOGL")
+        self.assertEqual(f, {"marketCap": 3.4e12, "marketCapCurrency": "USD", "asOf": "2026-11-27", "pe": 13.85})
+
+
 class ClassifyTest(unittest.TestCase):
     def test_groups(self):
         cases = [

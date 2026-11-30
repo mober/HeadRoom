@@ -5,7 +5,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .market import UpstreamError, chart, currency_of, live, quote, spark
+from .market import UpstreamError, chart, currency_of, fundamentals, live, quote, spark
 
 # ---------------------------------------------------------------- Währungsumrechnung
 
@@ -63,6 +63,37 @@ def chart_in(symbol, tf, ext, cur):
             out[key] = out[key] * now
     if data.get("changePct") is not None and prev:  # Tagesänderung inkl. Wechselkursänderung
         out["changePct"] = ((1 + data["changePct"] / 100) * now / prev - 1) * 100
+    return out
+
+
+def facts_in(symbol, cur):
+    """Kennzahlen unter dem Chart: Marktkapitalisierung, KGV, Dividendenrendite (12 Monate).
+
+    Dividenden und Kurs stammen aus derselben Kursreihe (gleiche Einheit, auch bei Pence); die Marktkapitalisierung
+    bringt ihre Währung mit und wird bei Bedarf in cur umgerechnet. Fehlt etwas, fehlt nur dieses Feld.
+    """
+    data = chart(symbol, "1d")
+    out = {"symbol": symbol}
+    price, now = data.get("price"), data.get("time") or time.time()
+    if data.get("type") in ("EQUITY", "ETF", "MUTUALFUND") and price:
+        paid = [a for t, a in data.get("dividends") or [] if t > now - 365 * 86400]
+        out["divYield"] = sum(paid) / price * 100 if paid else 0.0
+    if data.get("type") != "EQUITY":
+        return out
+    try:
+        f = fundamentals(symbol)
+    except UpstreamError:
+        return out
+    if f.get("pe") is not None and f["pe"] > 0:
+        out["pe"] = f["pe"]
+    mc, ccy = f.get("marketCap"), f.get("marketCapCurrency") or MINOR_CCY.get(data.get("currency"), (data.get("currency"),))[0]
+    if mc:
+        if cur and ccy and cur != ccy:
+            try:
+                mc, ccy = mc * FxSeries(ccy, cur, "1h").current(), cur
+            except UpstreamError:
+                pass
+        out.update(marketCap=mc, marketCapCurrency=ccy, asOf=f.get("asOf"))
     return out
 
 

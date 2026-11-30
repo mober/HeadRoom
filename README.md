@@ -6,7 +6,10 @@ Eigene Watchlist für Aktien, Rohstoffe, Indizes, ETFs und Crypto – Titel such
 - **Keine API-Keys, keine Abhängigkeiten:** nur Python 3.9+ (Standardbibliothek). Kurse von Yahoo Finance.
 - Chart: TradingView Lightweight Charts 4.2.0 (lokal in `web/vendor/`, unverändert aus dem npm-Paket, Apache-2.0), Kerzen/Linie/Fläche, Volumen, MA20/50/200, Bollinger Bänder 20/2 (`bollinger()` in indicators.js),
   Zeitrahmen 5 Min, 15 Min, 1 Std, 4 Std (aus Stundenkerzen zusammengesetzt, `aggregate_hours()`), Tag, Woche, Monat;
-  ganze Historie bei Tag/Woche/Monat.
+  ganze Historie bei Tag/Woche/Monat. Unter dem Chart Kacheln mit Spannen, ATH, Performance und **Kennzahlen**
+  (Volumen gegenüber dem 30-Tage-Schnitt, bei Aktien Marktkapitalisierung und KGV aus Yahoos Kennzahlen-Zeitreihen,
+  Dividendenrendite aus den Dividenden der letzten 12 Monate; `/api/facts`, `facts_in()` in headroom/fx.py). Yahoo führt
+  die Kennzahlen nicht für jede Börse (z. B. fehlen sie bei .DE) – dann entfallen die Felder.
 
 ## Starten
 
@@ -128,7 +131,7 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
   `config` (Pfade), `storage` (Datendateien, Eingaben bereinigen), `market` (Yahoo: Suche, Kerzen, Kurse, Cache, Schutz vor 429),
   `fx` (Währungsumrechnung, Kurse der Liste), `auth` (Benutzer, Sessions, Login-Bremse), `userdata` (Listen, Einstellungen,
   Positionen), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `api` (HTTP-Server, Endpunkte, `main()`).
-- Endpoints `/api/search?q=`, `/api/chart?symbol=&interval=5m|15m|1h|1d|1wk|1mo&ext=1`,
+- Endpoints `/api/search?q=`, `/api/chart?symbol=&interval=5m|15m|1h|4h|1d|1wk|1mo&ext=1`, `/api/facts?symbol=`,
   `/api/quotes?symbols=a,b` (Kurs, Tagesänderung, 1-Monats-Sparkline), `/api/live`, `GET/POST /api/favorites`
   (Listen: createList, renameList, deleteList, moveList; Titel mit `list`: add, remove, regroup, move, reorder,
   copyTo, moveTo, reset), `GET/POST /api/drawings`, `GET /api/export`, `POST /api/import`.

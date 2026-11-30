@@ -301,6 +301,9 @@ def chart(symbol, tf, ext=False):
             last_t = t
         if ext:
             mark_extended(candles, meta)
+        divs = ((res.get("events") or {}).get("dividends")) or {}
+        dividends = sorted([d["date"], d["amount"]] for d in divs.values()
+                           if isinstance(d, dict) and isinstance(d.get("date"), int) and isinstance(d.get("amount"), (int, float)))
         if meta.get("currency"):
             CURRENCIES[symbol] = meta["currency"]
         return {
@@ -323,10 +326,39 @@ def chart(symbol, tf, ext=False):
             "interval": tf,
             "intraday": tf in INTRADAY,
             "candles": candles,
+            "dividends": dividends,  # [Zeit, Betrag je Aktie in der Kurswährung]
             "fetched_at": time.time(),
         }
 
     return cached(("chart", symbol, tf, ext), CHART_TTL[tf], fetch)
+
+
+FUNDAMENTALS_TTL = 6 * 3600
+
+
+def fundamentals(symbol):
+    """Marktkapitalisierung und KGV (TTM) aus Yahoos Kennzahlen-Zeitreihen (ohne Crumb nutzbar, aber inoffiziell).
+
+    Yahoo führt die Werte nicht für jeden Börsenplatz (z. B. fehlen sie bei .DE); dann bleibt das Ergebnis leer.
+    """
+    def fetch():
+        now = int(time.time())
+        raw = yahoo(f"/ws/fundamentals-timeseries/v1/finance/timeseries/{urllib.parse.quote(symbol, safe='')}",
+                    {"type": "trailingMarketCap,trailingPeRatio", "period1": now - 40 * 86400, "period2": now})
+        out = {}
+        for series in ((raw.get("timeseries") or {}).get("result")) or []:
+            kind = ((series.get("meta") or {}).get("type") or [None])[0]
+            values = [v for v in series.get(kind) or [] if isinstance(v, dict) and isinstance((v.get("reportedValue") or {}).get("raw"), (int, float))]
+            if not values:
+                continue
+            last = max(values, key=lambda v: v.get("asOfDate") or "")
+            if kind == "trailingMarketCap":
+                out.update(marketCap=last["reportedValue"]["raw"], marketCapCurrency=last.get("currencyCode") or "", asOf=last.get("asOfDate"))
+            elif kind == "trailingPeRatio":
+                out["pe"] = last["reportedValue"]["raw"]
+        return out
+
+    return cached(("fundamentals", symbol), FUNDAMENTALS_TTL, fetch)
 
 
 def aggregate_hours(data, hours):

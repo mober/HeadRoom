@@ -27,7 +27,7 @@ from .auth import (
 )
 from .config import WEB
 from .drawings import load_drawings, save_drawings
-from .fx import CCY_RE, chart_in, live_in, quotes
+from .fx import CCY_RE, chart_in, facts_in, live_in, quotes
 from .market import INTERVALS, SLOW_REQUEST, UpstreamError, guard, search
 from .storage import SYMBOL_RE, CorruptFile, clean_text
 from .telegram import (
@@ -136,6 +136,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"error": "Ungültiges Symbol oder Intervall"}, 400)
                 cur = arg("cur").upper()
                 return self.send_json(chart_in(sym, tf, arg("ext") == "1", cur if CCY_RE.match(cur) else ""))
+            if url.path == "/api/facts":
+                sym, cur = arg("symbol"), arg("cur").upper()
+                if not SYMBOL_RE.match(sym):
+                    return self.send_json({"error": "Ungültiges Symbol"}, 400)
+                return self.send_json(facts_in(sym, cur if CCY_RE.match(cur) else ""))
             if url.path == "/api/quotes":
                 syms = [s for s in arg("symbols").split(",") if SYMBOL_RE.match(s)][:100]
                 cur = arg("cur").upper()

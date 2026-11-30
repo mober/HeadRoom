@@ -625,6 +625,12 @@ body.side-hidden .side { display: none; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .stat .k { font-size: 12px; color: var(--muted); }
 .stat .v { font-weight: 600; margin-top: 2px; }
+.facts { margin-top: 4px; }
+.facts-h { grid-column: 1 / -1; margin: 6px 0 -2px; font-size: 13px; font-weight: 600; color: var(--muted); }
+/* Volumen heute im Verhältnis zum 30-Tage-Schnitt; die Marke in der Mitte ist der Schnitt */
+.volbar { position: relative; height: 4px; margin-top: 7px; border-radius: 2px; background: var(--panel-2); overflow: hidden; }
+.volbar span { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 2px; }
+.volbar i { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--muted); }
 .foot { margin: 0; }
 
 .toast {

@@ -3,6 +3,7 @@
 // und openSymbol(), das einen Titel öffnet.
 
 let daily = null; // Tageskerzen für die Performance-Kacheln
+let facts = null; // Kennzahlen (api/facts): Marktkapitalisierung, KGV, Dividendenrendite
 
 function renderToolbar() {
   const seg = (list, sel, attr) => list.map(([k, l]) => `<button type="button" data-${attr}="${k}" aria-pressed="${sel(k)}">${l}</button>`).join("");
@@ -120,7 +121,6 @@ function renderStats() {
     [L("Abstand 52W-Hoch", "From 52W high"), `<span class="${tone(fromHigh)}">${pct(fromHigh)}</span>`],
     [L("Allzeithoch (ATH)", "All-time high (ATH)"), ath ? `${price(ath.value, t)} <span class="muted small">${ath.date}</span>` : "–"],
     [L("Abstand ATH", "From ATH"), fromAth == null ? "–" : fromAth > -0.005 ? `<span class="up">${L("Auf Allzeithoch", "At all-time high")}</span>` : `<span class="${tone(fromAth)}">${pct(fromAth)}</span>`],
-    [L("Volumen heute", "Volume today"), compact(d?.volume)],
     [L("1 Woche", "1 week"), perf(7)], [L("1 Monat", "1 month"), perf(30)], [L("Seit Jahresbeginn", "Year to date"), perfYtd()],
     [L("1 Jahr", "1 year"), perf(365)], [L("5 Jahre", "5 years"), perf(5 * 365)],
   ];
@@ -129,6 +129,44 @@ function renderStats() {
     return `<div class="stat"><div class="k">${k}</div><div class="v">${val}</div></div>`;
   }).join("");
   void ccy;
+  renderFacts(d);
+}
+
+// Zeile „Kennzahlen“: Volumen im Vergleich zum 30-Tage-Schnitt, dazu bei Aktien/ETFs die Kennzahlen vom Server.
+// Felder ohne Wert entfallen (Indizes haben kein KGV, Crypto keine Dividende, Yahoo hat nicht jede Börse).
+function avgVolume30() {
+  if (!daily || daily.length < 6) return null;
+  const prev = daily.slice(-31, -1).map((k) => k.volume).filter((v) => v > 0); // ohne den laufenden Tag
+  return prev.length >= 5 ? prev.reduce((a, b) => a + b, 0) / prev.length : null;
+}
+function renderFacts(d) {
+  const f = facts && facts.symbol === state.current.symbol ? facts : {};
+  const tiles = [];
+  const avg = avgVolume30(), vol = d?.volume;
+  if (vol) { // Indizes ohne Tagesvolumen: Feld weglassen
+    const share = vol && avg ? vol / avg : null, w = share == null ? 0 : Math.min(100, share / 2 * 100); // voller Balken = doppelter Schnitt
+    tiles.push([L("Volumen / Ø 30 Tage", "Volume / 30-day avg"),
+      `${compact(vol)} <span class="muted small">/ ${compact(avg)}</span>` +
+      (share == null ? "" : `<div class="volbar" title="${num(share * 100, 0)} % ${L("des Schnitts", "of average")}"><span style="width:${w}%"></span><i></i></div>`)]);
+  }
+  if (f.marketCap) tiles.push([L("Marktkapitalisierung", "Market cap"), `${compact(f.marketCap)} <span class="muted small">${esc(f.marketCapCurrency || "")}</span>`]);
+  if (f.pe != null) tiles.push([L("KGV (TTM)", "P/E (TTM)"), num(f.pe, 1)]);
+  if (f.divYield != null) tiles.push([`<span title="${L("Dividenden der letzten 12 Monate im Verhältnis zum Kurs", "Dividends paid in the last 12 months relative to the price")}">${L("Dividendenrendite", "Dividend yield")}</span>`,
+    f.divYield ? num(f.divYield, 2) + " %" : L("keine", "none")]);
+  const el = $("facts");
+  el.hidden = !tiles.length;
+  el.innerHTML = `<h3 class="facts-h">${L("Kennzahlen", "Key stats")}</h3>` +
+    tiles.map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v"><span class="num">${v}</span></div></div>`).join("");
+}
+
+async function loadFacts(sym) {
+  facts = null;
+  try {
+    const f = await api(`api/facts?symbol=${encodeURIComponent(sym)}${curQ()}`);
+    if (state.current?.symbol !== sym) return;
+    facts = f;
+    renderStats();
+  } catch (e) { /* ohne Kennzahlen weiter */ }
 }
 
 // Höchster Kurs der gesamten Tageshistorie (Yahoo liefert bei Tageskerzen alles seit Börsengang),
@@ -143,6 +181,7 @@ function allTimeHigh(px) {
 
 async function loadDaily(sym) {
   daily = null;
+  loadFacts(sym);
   try {
     const d = await api(`api/chart?symbol=${encodeURIComponent(sym)}&interval=1d${curQ()}`);
     if (state.current?.symbol !== sym) return;
