@@ -79,8 +79,16 @@ function fxAt(t) {
 }
 const dispP = (pt) => pt.p * fxAt(pt.t);
 
+// Lightweight Charts liefert rechts der letzten Kerze für Bruchteile (z. B. 17449,6) die Koordinate 0 statt
+// eines Werts; daher zwischen den beiden ganzzahligen Nachbarn selbst interpolieren.
+function logicalToX(l) {
+  const ts = chart.timeScale(), a = Math.floor(l), xa = ts.logicalToCoordinate(a);
+  if (l === a || xa == null) return xa;
+  const xb = ts.logicalToCoordinate(a + 1);
+  return xb == null ? null : xa + (l - a) * (xb - xa);
+}
 function toXY(pt) {
-  const x = chart.timeScale().logicalToCoordinate(timeToLogical(pt.t));
+  const x = logicalToX(timeToLogical(pt.t));
   const y = mainSeries.priceToCoordinate(dispP(pt));
   return { x: x == null ? NaN : x, y: y == null ? NaN : y };
 }
