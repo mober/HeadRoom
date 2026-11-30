@@ -76,6 +76,10 @@ $("userBtn").addEventListener("click", (e) => {
     openDrawer();
     // direkt zum passenden Abschnitt im Menü springen
     const target = act === "password" ? $("pwForm") : act === "users" ? $("userList") : null;
+    if (target) {                       // eingeklappten Konto-Bereich dafür aufklappen
+      accountGroupOpen = true;
+      if ($("accountGroup")) $("accountGroup").open = true;
+    }
     if (target) setTimeout(() => {
       target.scrollIntoView({ block: "start", behavior: "smooth" });
       if (act === "password") target.querySelector("input[name=old]").focus({ preventScroll: true });
@@ -145,44 +149,59 @@ document.addEventListener("click", (e) => {
 
 // ---------------------------------------------------------------- Abschnitte im Menü (von renderDrawer eingefügt)
 
+// Konto und (für Admins) Benutzerverwaltung als ein einklappbarer Bereich, damit sie nicht
+// gleichrangig über den eigentlichen Einstellungen stehen. Offen-Zustand überlebt Neuaufbau des Menüs.
+let accountGroupOpen = false;
+
 function accountSectionsHtml() {
   const me = account.me;
   if (!me) return "";
-  const role = me.role === "admin" ? L("Admin", "Admin") : L("Benutzer", "User");
+  const isAdmin = me.role === "admin";
+  const role = isAdmin ? L("Admin", "Admin") : L("Benutzer", "User");
+  const open = accountGroupOpen || me.mustChange;
   let html = `
     <section class="set-sec">
-      <h3>${L("Konto", "Account")}</h3>
-      <div class="set-row"><span>${L("Angemeldet als", "Signed in as")} <b>${esc(me.user)}</b> · ${role}</span>
-        <button type="button" class="btn" id="logoutBtn">${L("Abmelden", "Sign out")}</button></div>
-      ${me.mustChange ? `<p class="warn">⚠ ${L("Startpasswort – bitte jetzt ändern.", "Initial password – please change it now.")}</p>` : ""}
-      <form class="set-form" id="pwForm" autocomplete="on">
-        <input type="text" name="username" value="${esc(me.user)}" autocomplete="username" hidden>
-        <label>${L("Bisheriges Passwort", "Current password")}<input type="password" name="old" autocomplete="current-password" required></label>
-        <label>${L("Neues Passwort (mind. 6 Zeichen)", "New password (min. 6 characters)")}<input type="password" name="new" autocomplete="new-password" minlength="6" required></label>
-        <label>${L("Neues Passwort wiederholen", "Repeat new password")}<input type="password" name="new2" autocomplete="new-password" minlength="6" required></label>
-        <button type="submit" class="btn primary">${L("Passwort ändern", "Change password")}</button>
-      </form>
-      <p>${L("Deine Favoriten, Zeichnungen und Einstellungen liegen in deinem Konto – auf jedem Gerät gleich, sobald du dich anmeldest.",
-        "Your watchlist, drawings and settings are stored in your account – the same on every device once you sign in.")}</p>
-    </section>`;
-  if (me.role === "admin") {
+      <details class="set-group" id="accountGroup"${open ? " open" : ""}>
+        <summary>
+          <h3>${isAdmin ? L("Konto & Benutzerverwaltung", "Account & user management") : L("Konto", "Account")}</h3>
+          <span class="set-group-hint">${esc(me.user)} · ${role}${me.mustChange ? " · ⚠" : ""}</span>
+        </summary>
+        <div class="set-row"><span>${L("Angemeldet als", "Signed in as")} <b>${esc(me.user)}</b> · ${role}</span>
+          <button type="button" class="btn" id="logoutBtn">${L("Abmelden", "Sign out")}</button></div>
+        <p>${L("Deine Favoriten, Zeichnungen und Einstellungen liegen in deinem Konto – auf jedem Gerät gleich, sobald du dich anmeldest.",
+          "Your watchlist, drawings and settings are stored in your account – the same on every device once you sign in.")}</p>
+        <h4>${L("Passwort ändern", "Change password")}</h4>
+        ${me.mustChange ? `<p class="warn">⚠ ${L("Startpasswort – bitte jetzt ändern.", "Initial password – please change it now.")}</p>` : ""}
+        <form class="set-form" id="pwForm" autocomplete="on">
+          <input type="text" name="username" value="${esc(me.user)}" autocomplete="username" hidden>
+          <label>${L("Bisheriges Passwort", "Current password")}<input type="password" name="old" autocomplete="current-password" required></label>
+          <label>${L("Neues Passwort (mind. 6 Zeichen)", "New password (min. 6 characters)")}<input type="password" name="new" autocomplete="new-password" minlength="6" required></label>
+          <label>${L("Neues Passwort wiederholen", "Repeat new password")}<input type="password" name="new2" autocomplete="new-password" minlength="6" required></label>
+          <button type="submit" class="btn primary">${L("Passwort ändern", "Change password")}</button>
+        </form>`;
+  if (isAdmin) {
     html += `
-    <section class="set-sec">
-      <h3>${L("Benutzer", "Users")}</h3>
-      <div id="userList"><p>${L("Lade …", "Loading …")}</p></div>
-      <form class="set-form" id="addUserForm" autocomplete="off">
-        <strong>${L("Neuen Benutzer anlegen", "Add user")}</strong>
-        <label>${L("Benutzername", "Username")}<input name="username" pattern="[a-zA-Z0-9._\\-]{2,32}" required autocomplete="off"></label>
-        <label>${L("Startpasswort (mind. 6 Zeichen)", "Initial password (min. 6 characters)")}<input name="password" type="text" minlength="6" required autocomplete="off"></label>
-        <label>${L("Rolle", "Role")}<select name="role"><option value="user">${L("Benutzer", "User")}</option><option value="admin">Admin</option></select></label>
-        <button type="submit" class="btn primary">${L("Anlegen", "Add")}</button>
-        <p>${L("Der neue Benutzer startet mit der Startliste und wird beim ersten Login gebeten, sein Passwort zu ändern.",
-          "The new user starts with the starter list and is asked to change the password after the first sign-in.")}</p>
-      </form>
-    </section>`;
+        <h4>${L("Benutzer", "Users")}</h4>
+        <div id="userList"><p>${L("Lade …", "Loading …")}</p></div>
+        <form class="set-form" id="addUserForm" autocomplete="off">
+          <strong>${L("Neuen Benutzer anlegen", "Add user")}</strong>
+          <label>${L("Benutzername", "Username")}<input name="username" pattern="[a-zA-Z0-9._\\-]{2,32}" required autocomplete="off"></label>
+          <label>${L("Startpasswort (mind. 6 Zeichen)", "Initial password (min. 6 characters)")}<input name="password" type="text" minlength="6" required autocomplete="off"></label>
+          <label>${L("Rolle", "Role")}<select name="role"><option value="user">${L("Benutzer", "User")}</option><option value="admin">Admin</option></select></label>
+          <button type="submit" class="btn primary">${L("Anlegen", "Add")}</button>
+          <p>${L("Der neue Benutzer startet mit der Startliste und wird beim ersten Login gebeten, sein Passwort zu ändern.",
+            "The new user starts with the starter list and is asked to change the password after the first sign-in.")}</p>
+        </form>`;
   }
-  return html;
+  return html + `
+      </details>
+    </section>`;
 }
+
+// <details> feuert "toggle" nicht als bubbelndes Event – daher in der Capture-Phase mithören.
+$("drawerBody").addEventListener("toggle", (e) => {
+  if (e.target.id === "accountGroup") accountGroupOpen = e.target.open;
+}, true);
 
 function renderUserList(list) {
   const el = $("userList");
@@ -247,6 +266,7 @@ $("drawerBody").addEventListener("submit", async (e) => {
       account.me = await api("api/me/password", { old: fd.get("old"), new: fd.get("new") });
       toast(L("Passwort geändert – andere Geräte wurden abgemeldet", "Password changed – other devices were signed out"));
       renderAccountWarning();
+      accountGroupOpen = true;          // nach dem Ändern nicht zuklappen
       renderDrawer();
     } catch (x) { toast(x.message); }
   } else if (e.target.id === "addUserForm") {

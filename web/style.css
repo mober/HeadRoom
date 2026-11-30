@@ -638,6 +638,14 @@ h1, h2 { margin: 0; }
 .set-sec:last-child { border-bottom: 0; }
 .set-sec h3 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .set-sec p { margin: 4px 0 10px; font-size: 12px; color: var(--muted); }
+.set-group > summary { display: flex; align-items: baseline; gap: 8px; cursor: pointer; list-style: none; user-select: none; }
+.set-group > summary::-webkit-details-marker { display: none; }
+.set-group > summary::before { content: "▸"; color: var(--muted); font-size: 11px; transition: transform .15s; }
+.set-group[open] > summary::before { transform: rotate(90deg); }
+.set-group > summary h3 { margin: 0; }
+.set-group-hint { margin-left: auto; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-group[open] > summary { margin-bottom: 8px; }
+.set-group h4 { margin: 16px 0 2px; font-size: 13px; font-weight: 600; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
 .set-row label, .set-row > span { font-size: 13px; }
 .set-row select, .set-row input[type="number"] {
