@@ -13,6 +13,11 @@ os.environ.setdefault("WATCHLIST_DATA", tempfile.mkdtemp(prefix="headroom-test-s
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import server  # noqa: E402
 
+
+class QuietHandler(server.Handler):
+    def log_message(self, *args):  # kein Zugriffslog in der Testausgabe
+        pass
+
 TMP = server.DATA  # bei discover gilt das Verzeichnis der zuerst importierten Testdatei
 
 U = "storagetester"
@@ -141,7 +146,7 @@ class HttpTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.srv = server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
     @classmethod
