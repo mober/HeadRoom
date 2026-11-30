@@ -114,8 +114,8 @@ function showOffline() {
   el.innerHTML = `<div class="login-box" role="alert">
       <div class="login-brand">${document.querySelector(".login-brand").innerHTML}</div>
       <h1>${L("Keine Verbindung", "No connection")}</h1>
-      <p class="muted">${L("Die Watchlist braucht eine Internetverbindung für Kurse und Charts. Sobald du wieder online bist, geht es automatisch weiter.",
-        "The watchlist needs an internet connection for prices and charts. It continues automatically once you are back online.")}</p>
+      <p class="muted">${L("Headroom braucht eine Internetverbindung für Kurse und Charts. Sobald du wieder online bist, geht es automatisch weiter.",
+        "Headroom needs an internet connection for prices and charts. It continues automatically once you are back online.")}</p>
       <button class="btn primary" type="button">${L("Erneut versuchen", "Try again")}</button>
     </div>`;
   el.querySelector("button").onclick = () => location.reload();

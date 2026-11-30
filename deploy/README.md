@@ -1,17 +1,17 @@
 # Deployment auf maxheadroom23.org
 
 ```
-Browser ──HTTPS──▶ Caddy (/tradingview/*) ──▶ server.py (nur 127.0.0.1:8001)
+Browser ──HTTPS──▶ Caddy (/headroom/*) ──▶ server.py (nur 127.0.0.1:8001)
 ```
 
-Läuft unter **https://maxheadroom23.org/tradingview/** (Kanal CH 02 auf der Startseite), neben dem
+Läuft unter **https://maxheadroom23.org/headroom/** (Kanal CH 02 auf der Startseite), neben dem
 Crypto-Dashboard (`/crypto/`, Port 8000).
 
 - `watchlist.service` – systemd-Dienst, Benutzer `watchlist`, Daten in `/var/lib/watchlist`
   (`StateDirectory`, die App liest `STATE_DIRECTORY`)
 - `deploy.sh` – überträgt den Code nach `/opt/watchlist`, legt beim ersten Mal Benutzer und Dienst an,
   startet neu. Die Daten bleiben unberührt.
-- `set-password.sh` – setzt Benutzername/Passwort für `/tradingview/` (bcrypt-Hash in
+- `set-password.sh` – setzt Benutzername/Passwort für `/headroom/` (bcrypt-Hash in
   `/etc/caddy/watchlist-auth.caddy`, eingebunden per `import` im Caddyfile)
 
 ## Aktualisieren
@@ -34,9 +34,15 @@ Das Snippet `/etc/caddy/watchlist-auth.caddy` (Basic Auth) wird nicht mehr benut
 ## Caddy (von Hand in /etc/caddy/Caddyfile, nie setup.sh des Dashboards ausführen)
 
 ```
-redir /tradingview /tradingview/ 308
-handle_path /tradingview/* {
+redir /headroom /headroom/ 308
+handle_path /headroom/* {
 	reverse_proxy 127.0.0.1:8001
+}
+
+# Frühere Adresse /tradingview/ (alte Lesezeichen, installierte Apps)
+redir /tradingview /headroom/ 308
+handle_path /tradingview/* {
+	redir * /headroom{uri} 308
 }
 ```
 

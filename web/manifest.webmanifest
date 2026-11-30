@@ -1,7 +1,7 @@
 {
-  "name": "Watchlist",
-  "short_name": "Watchlist",
-  "description": "Watchlist mit Charts für Aktien, Indizes, Rohstoffe und Crypto",
+  "name": "Headroom",
+  "short_name": "Headroom",
+  "description": "Headroom – Watchlist mit Charts für Aktien, Indizes, Rohstoffe und Crypto",
   "id": "./",
   "start_url": "./",
   "scope": "./",

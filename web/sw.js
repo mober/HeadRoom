@@ -1,11 +1,11 @@
 "use strict";
-// Service Worker: macht die Watchlist installierbar (Startbildschirm, eigenes Fenster) und lädt die Oberfläche
+// Service Worker: macht Headroom installierbar (Startbildschirm, eigenes Fenster) und lädt die Oberfläche
 // auch ohne Netz. Strategie „Netz zuerst“: Online kommt immer der aktuelle Stand vom Server (kein Versionswirrwarr
 // nach einem Deploy), der Cache ist nur der Ersatz bei fehlender Verbindung.
 // Kurse und Kontodaten (api/…) werden nie zwischengespeichert – sie gehen immer direkt an den Server.
 
 const CACHE = "watchlist-shell-v1";
-const SCOPE = new URL(self.registration.scope).pathname; // "/" lokal, "/tradingview/" online
+const SCOPE = new URL(self.registration.scope).pathname; // "/" lokal, "/headroom/" online
 
 // Oberfläche gleich beim ersten Besuch ablegen, damit die App danach auch offline startet.
 // Neue Dateien in index.html hier ergänzen (fehlt eine, wird sie beim nächsten Online-Aufruf nachgeholt).

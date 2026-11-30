@@ -1,4 +1,4 @@
-# Watchlist
+# Headroom
 
 Eigene Watchlist für Aktien, Rohstoffe, Indizes, ETFs und Crypto – Titel suchen, als Favoriten speichern
 (automatisch nach Assetklasse und bei Aktien nach Sektor gruppiert) und per Klick den Chart ansehen.

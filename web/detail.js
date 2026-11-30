@@ -72,7 +72,7 @@ function renderHead() {
   $("vPrice").innerHTML = `<span class="num">${money(px, ccy, cur.type)}</span>`;
   $("vChange").innerHTML = `<span class="num ${tone(ch)}">${pct(ch)}</span> <span class="muted small">${L("heute", "today")}</span>`;
   $("vState").innerHTML = marketStatus(d);
-  document.title = `${dsym(cur.symbol)} ${price(px, cur.type)} · Watchlist`;
+  document.title = `${dsym(cur.symbol)} ${price(px, cur.type)} · Headroom`;
   renderStats();
 }
 

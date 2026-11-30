@@ -248,7 +248,7 @@ async function exportData() {
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${L("watchlist-sicherung", "watchlist-backup")}-${data.user || ""}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `${L("headroom-sicherung", "headroom-backup")}-${data.user || ""}-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();

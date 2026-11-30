@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Setzt Benutzername und Passwort für /tradingview/ (Caddy Basic Auth). Auf dem Server ausführen:
+# Setzt Benutzername und Passwort für /headroom/ (Caddy Basic Auth). Auf dem Server ausführen:
 #   bash /opt/watchlist/deploy/set-password.sh <benutzername>
 # Das Passwort wird zweimal abgefragt und nur als bcrypt-Hash in /etc/caddy/watchlist-auth.caddy gespeichert.
 set -euo pipefail
@@ -12,4 +12,4 @@ printf 'basic_auth {\n\t%s %s\n}\n' "$USER_NAME" "$HASH" > "$FILE"
 chmod 640 "$FILE" && chgrp caddy "$FILE" 2>/dev/null || true
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
 systemctl reload caddy
-echo "Fertig: https://maxheadroom23.org/tradingview/ verlangt jetzt '$USER_NAME' mit deinem Passwort."
+echo "Fertig: https://maxheadroom23.org/headroom/ verlangt jetzt '$USER_NAME' mit deinem Passwort."

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Watchlist für Aktien, Rohstoffe und Crypto mit Charts.
+"""Headroom – Watchlist für Aktien, Rohstoffe und Crypto mit Charts.
 
 Nur Python-Standardbibliothek. Kurse und Suche kommen von Yahoo Finance (ohne API-Key),
 die Favoriten liegen in data/favorites.json.
@@ -1091,7 +1091,7 @@ PUBLIC_API = {"/api/login", "/api/logout", "/api/me"}  # ohne Anmeldung erreichb
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Watchlist/1.0"
+    server_version = "Headroom/1.0"
 
     def log_message(self, fmt, *args):
         if args and str(args[1]) not in ("200", "304"):
@@ -1111,7 +1111,7 @@ class Handler(BaseHTTPRequestHandler):
         return (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
 
     def cookie_header(self, token, max_age):
-        # Ohne Path gilt das Cookie für .../api/* (Verzeichnis der Login-Anfrage) – lokal /api, online /tradingview/api
+        # Ohne Path gilt das Cookie für .../api/* (Verzeichnis der Login-Anfrage) – lokal /api, online /headroom/api
         secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
         return f"{COOKIE}={token}; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
 
@@ -1242,7 +1242,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Watchlist für Aktien, Rohstoffe und Crypto")
+    ap = argparse.ArgumentParser(description="Headroom – Watchlist für Aktien, Rohstoffe und Crypto")
     ap.add_argument("--port", type=int, default=8001)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--no-browser", action="store_true")
@@ -1250,7 +1250,7 @@ def main():
     load_users()  # legt beim ersten Start admin:admin an
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     url = f"http://localhost:{args.port}"
-    print(f"Watchlist läuft auf {url}  (Beenden mit Strg+C)")
+    print(f"Headroom läuft auf {url}  (Beenden mit Strg+C)")
     if not args.no_browser:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
