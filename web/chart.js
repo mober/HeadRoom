@@ -39,6 +39,17 @@ function initChart() {
   // Ziehen an der Preisachse schaltet die Auto-Skalierung ab – Knopf "Auto" nachziehen
   $("chart").addEventListener("mouseup", () => setTimeout(syncTools, 0));
   $("chart").addEventListener("touchend", () => setTimeout(syncTools, 0));
+  // Handy: Senkrechtes Ziehen auf der Preisachse soll den Chart stauchen/strecken. Die Bibliothek wertet das dort nur
+  // aus, wenn vertTouchDrag an ist – das lassen wir aus, damit Wischen über dem Chart die Seite scrollt. Also nur für
+  // Gesten einschalten, die auf der Preisachse beginnen (die Bibliothek liest die Option erst beim ersten Ziehen).
+  $("chart").addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    const r = $("chart").getBoundingClientRect(), axis = chart.priceScale("right").width();
+    chart.applyOptions({ handleScroll: { vertTouchDrag: e.touches[0].clientX >= r.right - axis } });
+  }, { capture: true, passive: true });
+  const endAxisDrag = () => chart.applyOptions({ handleScroll: { vertTouchDrag: false } });
+  $("chart").addEventListener("touchend", endAxisDrag, { passive: true });
+  $("chart").addEventListener("touchcancel", endAxisDrag, { passive: true });
   syncTools();
 }
 
