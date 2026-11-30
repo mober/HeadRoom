@@ -3,7 +3,7 @@
 // Zeichnungen liegen als SVG über dem Chart und werden jedes Bild neu aus Zeit/Kurs berechnet,
 // damit sie beim Zoomen, Verschieben und Wechseln des Zeitrahmens an der richtigen Stelle bleiben.
 // Punkte werden als echte Unix-Zeit (t) und Kurs (p) gespeichert, je Titel auf dem Server.
-// Nutzt die globalen Variablen aus app.js: chart, mainSeries, lastCandles, chartData, state, $, api, store, toast, esc.
+// Nutzt die globalen Variablen aus chart.js/state.js/util.js: chart, mainSeries, lastCandles, chartData, state, $, api, store, toast, esc.
 
 const ICON = (d, extra = "") => `<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}${extra}</svg>`;
 const DRAW_TOOLS = [

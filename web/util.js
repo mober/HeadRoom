@@ -1,0 +1,92 @@
+"use strict";
+// Hilfen für alle Skripte: DOM ($, esc), localStorage (store), Server (api), Zahlenformate, Toast, Kontextmenü.
+// Wird als erstes eigenes Skript geladen; alle anderen nutzen diese globalen Funktionen.
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+};
+
+async function api(path, body) {
+  const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  const r = await fetch(path, opts);
+  let data = null;
+  try { data = await r.json(); } catch (e) {}
+  if (data && typeof data === "object" && !Array.isArray(data)) showCooldown(data.cooldownUntil);
+  // Nicht (mehr) angemeldet → Login zeigen (api/me prüft das beim Start selbst)
+  if (r.status === 401 && !path.startsWith("api/login") && !path.startsWith("api/me") && typeof showLogin === "function") showLogin();
+  if (!r.ok) throw new Error(serverMsg((data && data.error) || `HTTP ${r.status}`));
+  return data;
+}
+
+// Hinweis, solange der Server wegen Yahoo-Limit pausiert (Kurse sind dann die zuletzt bekannten)
+let cooldownTimer;
+function showCooldown(until) {
+  const el = document.getElementById("cooldown");
+  if (!el) return;
+  clearTimeout(cooldownTimer);
+  if (!until || until * 1000 <= Date.now()) { el.hidden = true; return; }
+  const t = new Date(until * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  el.textContent = L(`⚠ Yahoo bremst gerade (zu viele Anfragen). Pause bis ${t} – angezeigt werden die zuletzt bekannten Kurse.`,
+    `⚠ Yahoo is rate-limiting (too many requests). Paused until ${t} – showing the last known prices.`);
+  el.hidden = false;
+  cooldownTimer = setTimeout(() => (el.hidden = true), until * 1000 - Date.now() + 1000);
+}
+
+function decimals(v, type) {
+  const a = Math.abs(v);
+  if (type === "CURRENCY") return a >= 20 ? 2 : 4;
+  if (a >= 1) return 2;
+  if (a >= 0.01) return 4;
+  return 6;
+}
+function num(v, d) {
+  return v == null || !isFinite(v) ? "–" : v.toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function price(v, type) { return v == null ? "–" : num(v, decimals(v, type)); }
+function money(v, cur, type) {
+  if (v == null) return "–";
+  const d = decimals(v, type);
+  if (cur && /^[A-Z]{3}$/.test(cur)) {
+    try {
+      return v.toLocaleString(LOCALE, { style: "currency", currency: cur, currencyDisplay: "narrowSymbol", minimumFractionDigits: d, maximumFractionDigits: d });
+    } catch (e) {}
+  }
+  return num(v, d) + (cur ? " " + cur : "");
+}
+function pct(v) {
+  if (v == null || !isFinite(v)) return "–";
+  return (v > 0 ? "+" : v < 0 ? "−" : "±") + num(Math.abs(v), 2) + L(" %", "%");
+}
+function tone(v) { return v > 0 ? "up" : v < 0 ? "down" : ""; }
+function compact(v) {
+  if (v == null || !v) return "–";
+  return v.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 1 });
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 2600);
+}
+
+function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+const isMobile = () => matchMedia("(max-width: 760px)").matches;
+
+// Kontextmenü (#menu) – genutzt von Liste, Sortierung und Benutzermenü (account.js)
+function closeMenu() { $("menu").hidden = true; }
+function placeMenu(anchor) {
+  const m = $("menu");
+  m.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const mw = m.offsetWidth, mh = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + "px";
+  m.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 4) : r.bottom + 4) + "px";
+}
+document.addEventListener("mousedown", (e) => { if (!$("menu").hidden && !e.target.closest("#menu")) closeMenu(); });

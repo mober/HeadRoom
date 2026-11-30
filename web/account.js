@@ -2,7 +2,7 @@
 // Konto: Anmeldung, Einstellungen je Benutzer (Abgleich mit dem Server), Passwort ändern, Benutzerverwaltung (Admin).
 // Die Einstellungen liegen wie bisher im localStorage (die Seite liest sie beim Laden), werden aber nach dem Login
 // mit dem Server abgeglichen: Der Stand des Servers gewinnt, Änderungen gehen alle 2 s zurück an den Server.
-// Nutzt app.js: api, $, esc, L, toast; settings.js: renderDrawer, openDrawer.
+// Nutzt util.js: api, $, esc, toast; i18n.js: L; settings.js: renderDrawer, openDrawer.
 
 const SYNC_KEYS = ["settings", "theme", "scheme", "lang", "listSort", "listGrouped", "filter", "closedGroups", "magnet", "drawColor", "drawHidden"];
 const account = { me: null, lastSent: null, users: null };

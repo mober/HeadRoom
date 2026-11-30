@@ -3,7 +3,7 @@
 // Lightweight Charts 4 kennt keine Unterfenster: jedes Fenster ist ein eigenes Chart, Zoom/Scrollen und Fadenkreuz
 // werden mit dem Hauptchart synchronisiert. Damit die logischen Indizes übereinstimmen, beginnt jede Reihe mit
 // leeren Punkten ({time}) für die Kerzen, bevor der Indikator einen Wert hat.
-// Nutzt app.js: chart, lastCandles, state, chartColors, num, $.
+// Nutzt chart.js/state.js/util.js: chart, lastCandles, state, chartColors, num, $.
 
 const OSC_KEYS = ["rsi", "macd"];
 const RSI_N = 14, MACD_FAST = 12, MACD_SLOW = 26, MACD_SIGNAL = 9;
@@ -127,7 +127,7 @@ function clearOscSeries(o) {
   o.main = null;
 }
 
-// Fenster ein-/ausblenden und Reihen neu aufbauen (bei jedem buildSeries in app.js)
+// Fenster ein-/ausblenden und Reihen neu aufbauen (bei jedem buildSeries in chart.js)
 function buildOsc() {
   if (!chart) return;
   initOsc();

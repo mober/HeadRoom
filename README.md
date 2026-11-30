@@ -4,7 +4,7 @@ Eigene Watchlist für Aktien, Rohstoffe, Indizes, ETFs und Crypto – Titel such
 (automatisch nach Assetklasse und bei Aktien nach Sektor gruppiert) und per Klick den Chart ansehen.
 
 - **Keine API-Keys, keine Abhängigkeiten:** nur Python 3.9+ (Standardbibliothek). Kurse von Yahoo Finance.
-- Chart: TradingView Lightweight Charts 4.2.0 (lokal in `web/vendor/`, unverändert aus dem npm-Paket, Apache-2.0), Kerzen/Linie/Fläche, Volumen, MA20/50/200, Bollinger Bänder 20/2 (`bollinger()` in app.js),
+- Chart: TradingView Lightweight Charts 4.2.0 (lokal in `web/vendor/`, unverändert aus dem npm-Paket, Apache-2.0), Kerzen/Linie/Fläche, Volumen, MA20/50/200, Bollinger Bänder 20/2 (`bollinger()` in indicators.js),
   Zeitrahmen 5 Min bis 1 Monat, ganze Historie bei Tag/Woche/Monat.
 
 ## Starten
@@ -80,7 +80,9 @@ Zeichnungen gelten je Titel für alle Zeitrahmen und liegen in `data/drawings.js
   der Startliste `data/favorites.json` (aus `DEFAULT_FAVS`). Einstellungen (Sprache, Design, Farbschema, Währung,
   Chart-Standard, Sortierung …) liegen weiter im localStorage, `web/account.js` gleicht sie nach dem Login mit
   `/api/me/prefs` ab (Server gewinnt, Änderungen alle 2 s zurück; Liste `SYNC_KEYS`) und löscht sie beim Abmelden vom Gerät.
-- `web/index.html`, `web/app.js`, `web/style.css` – Oberfläche ohne Build-Schritt; `web/osc.js` – RSI 14 und MACD 12/26/9
+- `web/index.html`, `web/style.css` – Oberfläche ohne Build-Schritt. Skripte (klassisch, teilen sich den globalen Bereich, Reihenfolge in `index.html`):
+  `util.js` (Hilfen, api, Menü), `state.js` (Einstellungen, Zustand), `list.js` (Favoritenliste, Kurse), `search.js` (Suche, Tasten),
+  `indicators.js` (MA, Bollinger), `chart.js` (Chart, Legende), `detail.js` (Kopf, Kacheln, openSymbol), `live.js` (Live-Kurs), `app.js` (Theme, Start); `web/osc.js` – RSI 14 und MACD 12/26/9
   als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
 
 Kurse je nach Börse bis zu 15 Min. verzögert. Kein Anlagerat.

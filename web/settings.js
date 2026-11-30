@@ -1,5 +1,5 @@
 "use strict";
-// Menü ☰ mit Einstellungen. Nutzt die globalen Funktionen aus app.js (settings, setCurrency, setMovingAverages,
+// Menü ☰ mit Einstellungen. Nutzt die globalen Funktionen aus state.js/app.js/detail.js (settings, setCurrency, setMovingAverages,
 // setChartDefaults, currentChartView, setTheme …) und draw.js (drawSymbol).
 
 const KEYS = [
