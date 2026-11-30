@@ -170,6 +170,130 @@ class TelegramTest(unittest.TestCase):
             server.telegram_action({"action": "link"}, U)
 
 
+DAY = 86400
+# Kerzen an Werktagen (Wochenenden fehlen wie an der Börse): Mo 5.1.2026 … – Linienwerte zählen Kerzen, nicht Kalendertage
+MON = 1767571200  # 2026-01-05 00:00 UTC (Montag)
+DAYS = [MON + (w * 7 + d) * DAY for w in range(4) for d in range(5)]  # 20 Kerzen
+AXIS = {"times": DAYS, "gmt": 0}
+
+
+def line_body(p1, p2, i1=0, i2=10, kind="trend", log=False, drawing="ln1"):
+    return {"drawing": drawing, "type": kind, "tf": "1d", "log": log,
+            "points": [{"t": DAYS[i1], "p": p1}, {"t": DAYS[i2], "p": p2}]}
+
+
+class LineAndMoveAlertsTest(unittest.TestCase):
+    def setUp(self):
+        shutil.rmtree(os.path.join(server.DATA, "users"), ignore_errors=True)
+        os.makedirs(server.user_dir(U))
+
+    def add_line(self, price_now, **line):
+        return server.alerts_action({"action": "add", "kind": "line", "symbol": "SAP.DE", "name": "SAP SE", "currency": "EUR",
+                                     "line": line_body(**line)}, U, price_of=lambda s: price_now, axis_of=lambda s, tf: AXIS)["alerts"][-1]
+
+    def test_level_counts_bars_not_calendar_days(self):
+        # 100 → 110 über 10 Kerzen = +1 je Kerze; letzte Kerze ist Nr. 19 → 119
+        self.assertAlmostEqual(server.line_level(line_body(100, 110), AXIS), 119)
+        # logarithmisch: 100 → 200 über 10 Kerzen, Kerze 19 → 100 · 2^1,9
+        self.assertAlmostEqual(server.line_level(line_body(100, 200, log=True), AXIS), 100 * 2 ** 1.9)
+        # Zeitpunkt zwischen zwei Kerzen (Freitag → Montag zählt als eine Kerze)
+        self.assertAlmostEqual(server.to_logical(DAYS, DAYS[4] + DAY), 4 + 1 / 3)
+        with self.assertRaises(ValueError):  # Strahl nach links
+            server.line_level(line_body(100, 110, i1=10, i2=0, kind="ray"), AXIS)
+        with self.assertRaises(ValueError):  # senkrecht
+            server.line_level(line_body(100, 110, i1=3, i2=3), AXIS)
+
+    def test_line_alert_triggers_on_break(self):
+        a = self.add_line(115, p1=100, p2=110)  # Linie bei 119, Kurs 115 → Ausbruch nach oben
+        self.assertEqual((a["kind"], a["dir"], round(a["price"], 6)), ("line", "above", 119))
+        sent = []
+        quotes = {"SAP.DE": 118}
+        fetch = lambda syms: [{"symbol": s, "price": quotes[s], "changePct": 2.0} for s in syms]
+        check = lambda: server.check_alerts(fetch_quotes=fetch, send=lambda u, t: sent.append(t), axis_of=lambda s, tf: AXIS)
+        self.assertEqual(check(), 0)
+        quotes["SAP.DE"] = 119.5
+        self.assertEqual(check(), 1)
+        self.assertIn("SAP SE (SAP.DE) hat die Trendlinie bei 119,00 EUR nach oben durchbrochen", sent[0])
+        self.assertFalse(server.load_alerts(U)[0]["active"])
+
+    def test_moving_the_line_resyncs_without_firing(self):
+        a = self.add_line(115, p1=100, p2=110)  # über dem Kurs
+        # Linie unter den Kurs verschoben: nicht sofort auslösen, sondern Seite neu bestimmen
+        server.save_drawings(U, "SAP.DE", [{"id": "ln1", "type": "trend", "color": "#2962ff",
+                                            "points": [{"t": DAYS[0], "p": 90}, {"t": DAYS[10], "p": 100}]}])
+        st = server.load_alerts(U)[0]
+        self.assertTrue(st["resync"])
+        self.assertEqual(st["line"]["points"][1]["p"], 100)
+        fetch = lambda syms: [{"symbol": s, "price": 115} for s in syms]
+        sent = []
+        self.assertEqual(server.check_alerts(fetch_quotes=fetch, send=lambda u, t: sent.append(t), axis_of=lambda s, tf: AXIS), 0)
+        st = server.load_alerts(U)[0]
+        self.assertEqual((st["dir"], round(st["price"], 6), "resync" in st), ("below", 109, False))
+        fetch = lambda syms: [{"symbol": s, "price": 108} for s in syms]
+        self.assertEqual(server.check_alerts(fetch_quotes=fetch, send=lambda u, t: sent.append(t), axis_of=lambda s, tf: AXIS), 1)
+        self.assertIn("nach unten durchbrochen", sent[0])
+        # gelöschte Linie: Alarm bleibt mit den letzten Punkten
+        server.save_drawings(U, "SAP.DE", [])
+        self.assertEqual(server.load_alerts(U)[0]["id"], a["id"])
+
+    def test_invalid_line(self):
+        for bad in ({"type": "hline"}, {"tf": "2d"}, {"points": [{"t": 1, "p": 1}]}):
+            line = {**line_body(100, 110), **bad}
+            with self.assertRaises(ValueError, msg=bad):
+                server.alerts_action({"action": "add", "kind": "line", "symbol": "SAP.DE", "line": line}, U,
+                                     price_of=lambda s: 100, axis_of=lambda s, tf: AXIS)
+
+    def test_move_alert(self):
+        up = act(action="add", kind="move", symbol="NVDA", name="NVIDIA", pct=5, dir="above", currency="USD")["alerts"][-1]
+        act(action="add", kind="move", symbol="NVDA", pct="3", dir="below")
+        self.assertEqual((up["pct"], up["price"]), (5, None))
+        for bad in ({"pct": 0, "dir": "above"}, {"pct": "x", "dir": "above"}, {"pct": 5}):
+            with self.assertRaises(ValueError, msg=bad):
+                act(action="add", kind="move", symbol="NVDA", **bad)
+        sent = []
+        ch = {"v": 4.9}
+        fetch = lambda syms: [{"symbol": s, "price": 150, "changePct": ch["v"]} for s in syms]
+        run = lambda: server.check_alerts(fetch_quotes=fetch, send=lambda u, t: sent.append(t))
+        self.assertEqual(run(), 0)
+        ch["v"] = 5.2
+        self.assertEqual(run(), 1)
+        self.assertIn("NVIDIA (NVDA) ist heute um +5,20 % gestiegen (Alarm ab 5 %)", sent[0])
+        ch["v"] = -3.1
+        self.assertEqual(run(), 1)
+        self.assertIn("um -3,10 % gefallen (Alarm ab 3 %)", sent[1])
+        # wieder scharf: Richtung bleibt
+        r = act(action="rearm", id=up["id"])["alerts"]
+        self.assertEqual(next(x for x in r if x["id"] == up["id"])["dir"], "above")
+
+
+class PositionsTest(unittest.TestCase):
+    def setUp(self):
+        shutil.rmtree(os.path.join(server.DATA, "users"), ignore_errors=True)
+        os.makedirs(server.user_dir(U))
+
+    def test_save_remove_and_validate(self):
+        r = server.positions_action({"symbol": "AAPL", "qty": "10", "price": 150.5, "currency": "usd"}, U)["positions"]
+        self.assertEqual((r["AAPL"]["qty"], r["AAPL"]["price"], r["AAPL"]["currency"]), (10, 150.5, "USD"))
+        for bad in ({"qty": 0, "price": 1}, {"qty": 1, "price": -1}, {"qty": "x", "price": 1}, {"price": 1}):
+            with self.assertRaises(ValueError, msg=bad):
+                server.positions_action({"symbol": "AAPL", **bad}, U)
+        with self.assertRaises(ValueError):
+            server.positions_action({"symbol": "bad sym!", "qty": 1, "price": 1}, U)
+        self.assertEqual(server.positions_action({"symbol": "AAPL", "remove": True}, U)["positions"], {})
+
+    def test_export_import(self):
+        server.positions_action({"symbol": "SAP.DE", "qty": 3, "price": 200}, U)
+        exp = server.export_all(U)
+        self.assertIn("SAP.DE", exp["positions"])
+        server.positions_action({"symbol": "SAP.DE", "remove": True}, U)
+        r = server.import_all({"lists": exp["lists"], "drawings": {}, "positions": {**exp["positions"], "x y": {"qty": 1, "price": 1},
+                                                                                    "BAD": {"qty": -1}}}, U)
+        self.assertEqual(r["positions"], 1)
+        self.assertEqual(server.load_positions(U)["SAP.DE"]["qty"], 3)
+        server.import_all({"lists": exp["lists"], "drawings": {}}, U)  # alte Sicherung ohne Positionen
+        self.assertIn("SAP.DE", server.load_positions(U))
+
+
 def tearDownModule():
     shutil.rmtree(TMP, ignore_errors=True)
 

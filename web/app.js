@@ -60,6 +60,7 @@ async function start() {
   try { await loadFavs(); }
   catch (e) { $("list").innerHTML = `<div style="padding:16px" class="down">${L("Favoriten konnten nicht geladen werden", "Could not load watchlist")}: ${esc(e.message)}</div>`; }
   startAlerts(); // Kursalarme (alerts.js), läuft nebenher
+  loadPositions(); // Einstandskurse (positions.js)
   const m = location.hash.match(/s=([^&]+)/);
   const sym = m ? decodeURIComponent(m[1]) : null;
   if (sym) openSymbol(favOf(sym) || { symbol: sym, name: sym }, true);

@@ -109,7 +109,7 @@ Token wie in Schritt 4 ablegen. Bestehende Verbindungen bleiben erhalten, weil s
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests     # Listen, Migration, Export/Import, Kursalarme, Telegram – ohne Netz
+python3 -m unittest discover -s tests     # Listen, Migration, Export/Import, Kursalarme, Positionen, Telegram – ohne Netz
 ```
 
 ## Aufbau
@@ -144,6 +144,20 @@ Minute (`check_alerts`, gleiche Sammelabfragen/Caches wie die Liste), ein Alarm 
 ☰ → Kursalarme („Mit Telegram verbinden“ → Link → in Telegram „Starten“; `/stop` im Chat trennt). Kurse der Alarme sind
 in Originalwährung (in der Euro-Ansicht wird die Linie umgerechnet). Ohne `TELEGRAM_BOT_TOKEN` laufen Alarme nur in
 der App. Daten: `data/users/<name>/alerts.json`, `telegram.json`.
+
+Weitere Alarmarten (`kind` im Alarm, ohne = `price`):
+- **Tagesbewegung** (`move`): im Formular „Alarm bei → Tagesbewegung in %“, z. B. „steigt heute um mindestens 5 %“.
+- **Trendlinie/Strahl** (`line`): 🔔 in der Leiste einer gewählten Trendlinie oder eines Strahls. Löst aus, wenn der Kurs
+  die nach rechts verlängerte Linie durchbricht (im Chart gestrichelt verlängert, 🔔 am rechten Rand). Der Server
+  rechnet wie das Chart in Kerzen, nicht in Kalendertagen (`bar_axis`, `line_level`): Wert der Linie an der letzten
+  Kerze des Zeitrahmens, in dem der Alarm angelegt wurde, logarithmisch, wenn die Log-Skala an war. Verschieben der
+  Linie zieht den Alarm mit (`sync_line_alerts`); danach bestimmt die nächste Prüfung nur die Seite neu, ohne
+  auszulösen (`resync`). Wird die Linie gelöscht, bleibt der Alarm mit den letzten Punkten stehen.
+
+**Positionen:** Aktentasche 💼 neben der Glocke → Stückzahl und Einstandskurs je Stück (Handelswährung des Titels).
+Einstand als gepunktete Linie im Chart, unter dem Titel Wert und Gewinn/Verlust, in der Watchlist der Gewinn/Verlust
+in % neben dem Symbol. In der Euro-Ansicht wird der Einstand zum heutigen Kurs umgerechnet (`fx` in den Kursen), der
+Gewinn/Verlust enthält also keinen Währungseffekt. Daten: `data/users/<name>/positions.json`, auch in Export/Import.
 
 **Als App installieren (PWA):** `web/manifest.webmanifest`, Icons in `web/icons/`, Service Worker `web/sw.js`.
 iPhone/iPad: Safari → Teilen → „Zum Home-Bildschirm“; Android/Chrome/Edge: Menü → „App installieren“.

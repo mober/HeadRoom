@@ -1,6 +1,7 @@
 "use strict";
 // Kursalarme: Glocke neben dem Stern (Formular + Alarme des Titels), gestrichelte Alarmlinien im Chart, Bereich
-// „Kursalarme“ in den Einstellungen (Telegram verbinden, alle Alarme) und Alarm an einer horizontalen Linie (draw.js).
+// „Kursalarme“ in den Einstellungen (Telegram verbinden, alle Alarme) und Alarm an einer Linie im Chart (draw.js).
+// Arten: "price" (Kurs erreicht), "move" (Tagesbewegung ab x %), "line" (Kurs durchbricht Trendlinie/Strahl).
 // Der Server prüft jede Minute und meldet per Telegram; Kurse der Alarme sind in Originalwährung des Titels.
 
 const alertState = { list: [], tg: null, loaded: false, linkPoll: null };
@@ -22,7 +23,16 @@ function setAlerts(list) {
   alertsChanged();
   return fired;
 }
-const firedText = (fired) => fired.map((a) => `🔔 ${dsym(a.symbol)} ${dirWord(a.dir)} ${price(a.price)}`).join(" · ");
+const kindOf = (a) => a.kind || "price";
+const lineName = (a) => (a.line?.type === "ray" ? L("Strahl", "Ray") : L("Trendlinie", "Trend line"));
+// Kurzbeschreibung eines Alarms (ohne Symbol); html=false für Toasts
+function alertDesc(a, html = true) {
+  const arrow = a.dir === "above" ? "↑" : "↓", px = html ? alertPrice(a) : price(a.price);
+  if (kindOf(a) === "move") return `${arrow} ${a.dir === "above" ? "+" : "−"}${(+a.pct).toLocaleString(LOCALE, { maximumFractionDigits: 2 })} % ${L("heute", "today")}`;
+  if (kindOf(a) === "line") return `${lineName(a)} ${arrow} ${px}`;
+  return `${arrow} ${px}`;
+}
+const firedText = (fired) => fired.map((a) => `🔔 ${dsym(a.symbol)} ${kindOf(a) === "price" ? `${dirWord(a.dir)} ${price(a.price)}` : alertDesc(a, false)}`).join(" · ");
 
 async function loadAlerts() {
   try {
@@ -34,6 +44,7 @@ async function loadAlerts() {
 function alertsChanged() {
   renderAlertBell();
   drawAlertLines();
+  if (typeof redraw === "function") redraw(); // Linien mit Alarm sind im Chart markiert (draw.js)
   if ($("alertBody")) renderAlertSection();
 }
 
@@ -61,47 +72,82 @@ function renderAlertBell() {
 
 $("vAlert").addEventListener("click", (e) => { e.stopPropagation(); openAlertForm($("vAlert")); });
 
-// Formular: Ziel-Kurs (vorbelegt mit aktuellem Kurs bzw. dem Kurs einer Linie), Richtung ergibt sich daraus
-async function openAlertForm(anchor, preset) {
-  const cur = state.current;
-  if (!cur) return;
+// Formular: Ziel-Kurs (vorbelegt mit aktuellem Kurs bzw. dem Kurs einer Linie), Richtung ergibt sich daraus –
+// oder Tagesbewegung: steigt/fällt heute um mindestens x %
+async function quoteNow(cur) {
+  let q = null;
+  try { q = (await api("api/quotes?symbols=" + encodeURIComponent(cur.symbol))).quotes[0]; } catch (e) {}
+  return { now: q && q.price != null ? q.price : null, ccy: (q && q.currency) || "" };
+}
+function loadingMenu(anchor) {
   const m = $("menu");
   m.innerHTML = `<div class="menu-head">${L("Kurs wird geladen …", "Loading price …")}</div>`;
   m.onclick = null;
   placeMenu(anchor);
-  let q = null;
-  try { q = (await api("api/quotes?symbols=" + encodeURIComponent(cur.symbol))).quotes[0]; } catch (e) {}
+}
+const tgHint = () => alertState.tg && !alertState.tg.linked ? `<p class="muted small">${alertState.tg.configured
+  ? L("Telegram ist noch nicht verbunden – Alarme erscheinen nur in der App. Verbinden: ☰ → Kursalarme.", "Telegram is not connected yet – alerts only show in the app. Connect: ☰ → Price alerts.")
+  : L("Telegram ist auf dem Server nicht eingerichtet – Alarme erscheinen nur in der App.", "Telegram is not set up on the server – alerts only show in the app.")}</p>` : "";
+const alertListHtml = (items) => items.length
+  ? `<hr><div class="menu-head">${L("Alarme für diesen Titel", "Alerts for this symbol")}</div>${items.map(alertRowHtml).join("")}` : "";
+
+async function openAlertForm(anchor, preset) {
+  const cur = state.current;
+  if (!cur) return;
+  loadingMenu(anchor);
+  const { now, ccy } = await quoteNow(cur);
   if (state.current !== cur || $("menu").hidden) return;
-  const now = q && q.price != null ? q.price : null, ccy = (q && q.currency) || "";
+  const m = $("menu");
   const start = preset ?? now ?? "";
   const step = now == null ? "any" : Math.pow(10, -decimals(now, cur.type));
-  const items = alertsOf(cur.symbol);
   m.innerHTML = `<form id="alertForm" class="alert-form">
       <strong>🔔 ${L("Kursalarm", "Price alert")} · ${esc(dsym(cur.symbol))}</strong>
       <span class="muted small">${now == null ? L("Aktueller Kurs unbekannt", "Current price unknown") : `${L("Aktuell", "Now")} ${price(now, cur.type)} ${esc(ccy)}`}</span>
-      <label>${L("Alarm, wenn der Kurs …", "Alert when the price …")}
+      <label>${L("Alarm bei", "Alert on")}
+        <select name="kind">
+          <option value="price">${L("Kurs erreicht …", "Price reaches …")}</option>
+          <option value="move">${L("Tagesbewegung in %", "Daily move in %")}</option>
+        </select></label>
+      <label data-k="price">${L("Alarm, wenn der Kurs …", "Alert when the price …")}
         <span class="alert-dir" id="alertDir"></span>
-        <input name="price" type="number" inputmode="decimal" min="0" step="${step}" value="${start === "" ? "" : +(+start).toFixed(decimals(+start || 1, cur.type))}" required></label>
+        <input name="price" type="number" inputmode="decimal" min="0" step="${step}" value="${start === "" ? "" : +(+start).toFixed(decimals(+start || 1, cur.type))}"></label>
+      <label data-k="move" hidden>${L("Alarm, wenn der Kurs heute …", "Alert when today the price …")}
+        <select name="dir"><option value="above">${L("steigt um mindestens", "rises by at least")}</option><option value="below">${L("fällt um mindestens", "falls by at least")}</option></select></label>
+      <label data-k="move" hidden>${L("Prozent", "Percent")}<input name="pct" type="number" inputmode="decimal" min="0" step="any" value="5"></label>
       <label>${L("Notiz (optional)", "Note (optional)")}<input name="note" maxlength="120" autocomplete="off" placeholder="${L("z. B. Nachkaufen", "e.g. buy more")}"></label>
       <button class="ok" type="submit">${L("Alarm anlegen", "Add alert")}</button>
-      ${alertState.tg && !alertState.tg.linked ? `<p class="muted small">${alertState.tg.configured
-        ? L("Telegram ist noch nicht verbunden – Alarme erscheinen nur in der App. Verbinden: ☰ → Kursalarme.", "Telegram is not connected yet – alerts only show in the app. Connect: ☰ → Price alerts.")
-        : L("Telegram ist auf dem Server nicht eingerichtet – Alarme erscheinen nur in der App.", "Telegram is not set up on the server – alerts only show in the app.")}</p>` : ""}
+      ${tgHint()}
     </form>
-    ${items.length ? `<hr><div class="menu-head">${L("Alarme für diesen Titel", "Alerts for this symbol")}</div>${items.map(alertRowHtml).join("")}` : ""}`;
+    ${alertListHtml(alertsOf(cur.symbol))}`;
   const form = $("alertForm"), inp = form.elements.price;
   const syncDir = () => {
     const v = parseFloat(inp.value);
     $("alertDir").textContent = now == null || !isFinite(v) ? "" : v >= now ? `↑ ${dirWord("above")}` : `↓ ${dirWord("below")}`;
   };
+  const syncKind = () => {
+    const k = form.elements.kind.value;
+    form.querySelectorAll("[data-k]").forEach((el) => (el.hidden = el.dataset.k !== k));
+    inp.required = k === "price";
+    form.elements.pct.required = k === "move";
+  };
   inp.addEventListener("input", syncDir);
+  form.elements.kind.addEventListener("change", () => { syncKind(); (form.elements.kind.value === "move" ? form.elements.pct : inp).focus(); });
   syncDir();
+  syncKind();
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const v = parseFloat(inp.value);
-    const ok = await alertAction({ action: "add", symbol: cur.symbol, name: dname(cur.name) || cur.symbol, price: v, currency: ccy, note: form.elements.note.value,
-      ...(now == null ? {} : { dir: v >= now ? "above" : "below" }) },
-    L(`Alarm: ${dsym(cur.symbol)} ${v >= (now ?? v) ? dirWord("above") : dirWord("below")} ${price(v, cur.type)}`, `Alert: ${dsym(cur.symbol)} ${v >= (now ?? v) ? dirWord("above") : dirWord("below")} ${price(v, cur.type)}`));
+    const note = form.elements.note.value, name = dname(cur.name) || cur.symbol;
+    let ok;
+    if (form.elements.kind.value === "move") {
+      const a = { kind: "move", dir: form.elements.dir.value, pct: parseFloat(form.elements.pct.value) };
+      ok = await alertAction({ action: "add", symbol: cur.symbol, name, currency: ccy, note, ...a },
+        L(`Alarm: ${dsym(cur.symbol)} `, `Alert: ${dsym(cur.symbol)} `) + alertDesc(a, false));
+    } else {
+      const v = parseFloat(inp.value);
+      ok = await alertAction({ action: "add", symbol: cur.symbol, name, price: v, currency: ccy, note,
+        ...(now == null ? {} : { dir: v >= now ? "above" : "below" }) },
+      L(`Alarm: ${dsym(cur.symbol)} ${v >= (now ?? v) ? dirWord("above") : dirWord("below")} ${price(v, cur.type)}`, `Alert: ${dsym(cur.symbol)} ${v >= (now ?? v) ? dirWord("above") : dirWord("below")} ${price(v, cur.type)}`));
+    }
     if (ok) closeMenu();
   };
   m.onclick = (e) => alertRowClick(e, () => openAlertForm(anchor, preset));
@@ -110,11 +156,46 @@ async function openAlertForm(anchor, preset) {
   inp.select();
 }
 
+// Alarm an einer Trendlinie oder einem Strahl: löst aus, wenn der Kurs die (verlängerte) Linie durchbricht.
+// Der Server rechnet den Wert der Linie jede Minute an der letzten Kerze des aktuellen Zeitrahmens nach.
+async function openLineAlertForm(anchor, d) {
+  const cur = state.current;
+  if (!cur) return;
+  const level = lineLevelNow(d); // draw.js, Originalwährung
+  if (level == null || !(level > 0)) return toast(L("Für diese Linie ist kein Alarm möglich (senkrecht oder nach links)", "No alert possible for this line (vertical or pointing left)"));
+  loadingMenu(anchor);
+  const { now, ccy } = await quoteNow(cur);
+  if (state.current !== cur || $("menu").hidden) return;
+  const m = $("menu"), what = d.type === "ray" ? L("den Strahl", "the ray") : L("die Trendlinie", "the trend line");
+  const dir = now == null ? "" : level >= now ? L("nach oben", "upwards") : L("nach unten", "downwards");
+  m.innerHTML = `<form id="alertForm" class="alert-form">
+      <strong>🔔 ${L("Alarm an Linie", "Line alert")} · ${esc(dsym(cur.symbol))}</strong>
+      <span class="muted small">${L("Linie aktuell bei", "Line now at")} <b>${price(level, cur.type)} ${esc(ccy)}</b>${now == null ? "" : ` · ${L("Kurs", "price")} ${price(now, cur.type)}`}</span>
+      <span>${L(`Alarm, wenn der Kurs ${what} ${dir} durchbricht.`, `Alert when the price breaks ${what} ${dir}.`)}</span>
+      <label>${L("Notiz (optional)", "Note (optional)")}<input name="note" maxlength="120" autocomplete="off" placeholder="${L("z. B. Ausbruch", "e.g. breakout")}"></label>
+      <button class="ok" type="submit">${L("Alarm anlegen", "Add alert")}</button>
+      <p class="muted small">${L(`Die Linie zählt weiter nach rechts, auch über ihr Ende hinaus. Gerechnet wird wie im Chart (Zeitrahmen ${esc(state.tf)}${state.log ? ", logarithmisch" : ""}); verschiebst du die Linie, zieht der Alarm mit.`,
+        `The line keeps going to the right, past its end too. It is computed like the chart (${esc(state.tf)} timeframe${state.log ? ", logarithmic" : ""}); moving the line moves the alert.`)}</p>
+      ${tgHint()}
+    </form>
+    ${alertListHtml(alertsOf(cur.symbol))}`;
+  const form = $("alertForm");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const line = { drawing: d.id, type: d.type, tf: state.tf, log: !!state.log, points: d.points.map((p) => ({ t: p.t, p: p.p })) };
+    const ok = await alertAction({ action: "add", kind: "line", symbol: cur.symbol, name: dname(cur.name) || cur.symbol, currency: ccy,
+      note: form.elements.note.value, line }, L(`Alarm an ${what} angelegt`, `Alert on ${what} added`));
+    if (ok) closeMenu();
+  };
+  m.onclick = (e) => alertRowClick(e, () => openLineAlertForm(anchor, d));
+  placeMenu(anchor);
+}
+
 function alertRowHtml(a) {
   const status = a.active ? `<span class="muted small">${L("aktiv", "active")}</span>`
     : `<span class="small hit">${L("ausgelöst", "triggered")} ${fmtWhen(a.triggered)}${a.hit != null ? ` ${L("bei", "at")} ${price(a.hit)}` : ""}</span>`;
   return `<div class="alert-row${a.active ? "" : " done"}" data-aid="${esc(a.id)}">
-      <span class="alert-what" data-aopen="${esc(a.symbol)}"><b>${esc(dsym(a.symbol))}</b> ${a.dir === "above" ? "↑" : "↓"} ${alertPrice(a)}
+      <span class="alert-what" data-aopen="${esc(a.symbol)}"><b>${esc(dsym(a.symbol))}</b> ${alertDesc(a)}
         ${a.note ? `<span class="muted small">· ${esc(a.note)}</span>` : ""}<br>${status}</span>
       ${a.active ? "" : `<button type="button" class="btn small" data-aact="rearm" title="${L("Wieder scharf schalten", "Re-arm")}">↻</button>`}
       <button type="button" class="btn small danger" data-aact="remove" title="${L("Alarm löschen", "Delete alert")}">✕</button>
@@ -139,7 +220,7 @@ function drawAlertLines() {
   // Euro-Ansicht: Alarme sind in Originalwährung → mit dem Wechselkurs der letzten Kerze umrechnen
   const fx = chartData?.fx ? lastCandles[lastCandles.length - 1]?.fx || 1 : 1;
   for (const a of alertsOf(state.current.symbol)) {
-    if (!a.active) continue;
+    if (!a.active || kindOf(a) !== "price") continue; // Linien-Alarme markiert draw.js an der Linie selbst
     alertLines.push(mainSeries.createPriceLine({ price: a.price * fx, color: ALERT_COLOR, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "🔔" }));
   }
 }
@@ -175,7 +256,7 @@ async function renderAlertSection(refreshTg) {
   const list = [...alertState.list].sort((a, b) => (b.active - a.active) || dsym(a.symbol).localeCompare(dsym(b.symbol)));
   el.innerHTML = tgHtml + (list.length
     ? `<div class="alert-list">${list.map(alertRowHtml).join("")}</div>`
-    : `<p>${L("Noch keine Alarme. Anlegen über die Glocke 🔔 neben dem Stern eines Titels oder an einer horizontalen Linie im Chart.", "No alerts yet. Add one with the bell 🔔 next to a symbol’s star or on a horizontal line in the chart.")}</p>`);
+    : `<p>${L("Noch keine Alarme. Anlegen über die Glocke 🔔 neben dem Stern eines Titels oder an einer Linie im Chart (horizontal, Trendlinie, Strahl).", "No alerts yet. Add one with the bell 🔔 next to a symbol’s star or on a line in the chart (horizontal, trend line, ray).")}</p>`);
 }
 
 $("drawerBody").addEventListener("click", async (e) => {

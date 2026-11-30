@@ -584,7 +584,7 @@ def convert_quote(q, cur):
     spark = [c * fx.rate(t) for c, t in zip(q["spark"], q["spark_t"])]
     if spark:
         spark[-1] = q["spark"][-1] * now
-    out = {**q, "currency": cur, "origCurrency": src,
+    out = {**q, "currency": cur, "origCurrency": src, "fx": now,
            "price": q["price"] * now if q.get("price") is not None else None, "spark": spark}
     if q.get("changePct") is not None and prev:
         out["changePct"] = ((1 + q["changePct"] / 100) * now / prev - 1) * 100
@@ -1116,6 +1116,7 @@ def save_drawings(user, symbol, drawings):
         else:
             data.pop(symbol, None)
         write_json(os.path.join(user_dir(user), "drawings.json"), data)
+    sync_line_alerts(user, symbol, clean)
     return {"symbol": symbol, "drawings": clean}
 
 
@@ -1146,12 +1147,55 @@ def save_prefs(user, prefs):
     return {"prefs": clean}
 
 
+# ---------------------------------------------------------------- Positionen (Einstandskurs und Stückzahl je Titel)
+# positions.json je Benutzer: {symbol: {qty, price, currency, updated}}. Kurs in Originalwährung des Titels
+# (wie Zeichnungen und Alarme); Gewinn/Verlust rechnet die App, ohne Währungseffekt.
+
+POS_MAX = 500
+pos_lock = threading.Lock()
+
+
+def load_positions(user):
+    data = read_json(os.path.join(user_dir(user), "positions.json"), {})
+    return data if isinstance(data, dict) else {}
+
+
+def clean_position(v):
+    try:
+        qty, pr = float(v.get("qty")), float(v.get("price"))
+    except (AttributeError, TypeError, ValueError):
+        raise ValueError("Stückzahl und Einstandskurs angeben")
+    if not (math.isfinite(qty) and math.isfinite(pr)) or qty <= 0 or pr <= 0 or qty > 1e12 or pr > 1e12:
+        raise ValueError("Stückzahl und Einstandskurs müssen größer als 0 sein")
+    upd = v.get("updated")
+    return {"qty": qty, "price": pr, "currency": clean_text(v.get("currency"), 5).upper(),
+            "updated": int(upd) if isinstance(upd, (int, float)) and upd > 0 else int(time.time())}
+
+
+def positions_action(body, user):
+    """{"symbol", "qty", "price", "currency"} speichert, {"symbol", "remove": true} entfernt die Position."""
+    sym = clean_text(body.get("symbol"), 30)
+    if not SYMBOL_RE.match(sym):
+        raise ValueError("Ungültiges Symbol")
+    with pos_lock:
+        data = load_positions(user)
+        if body.get("remove"):
+            data.pop(sym, None)
+        else:
+            if sym not in data and len(data) >= POS_MAX:
+                raise ValueError(f"Höchstens {POS_MAX} Positionen")
+            data[sym] = clean_position({**body, "updated": None})
+        write_json(os.path.join(user_dir(user), "positions.json"), data)
+    return {"positions": data}
+
+
 # ---------------------------------------------------------------- Export / Import (je Benutzer)
 
 def export_all(user):
     # "app" bleibt "watchlist" (Format der Sicherung, nicht der Name der App); ab Version 4 mit mehreren Listen
     return {"app": "watchlist", "version": 4, "exported": int(time.time()), "user": user,
-            "lists": load_favs(user)["lists"], "drawings": load_drawings(user), "prefs": load_prefs(user)}
+            "lists": load_favs(user)["lists"], "drawings": load_drawings(user), "prefs": load_prefs(user),
+            "positions": load_positions(user)}
 
 
 def clean_items(favs):
@@ -1196,14 +1240,27 @@ def import_all(body, user):
         if SYMBOL_RE.match(str(sym)) and isinstance(lst, list) and lst:
             clean_draws[sym] = [clean_drawing(d) for d in lst[:DRAW_MAX] if isinstance(d, dict) and d.get("type") in DRAW_TYPES]
     prefs = clean_prefs(body["prefs"]) if isinstance(body.get("prefs"), dict) else None
+    positions = None
+    if isinstance(body.get("positions"), dict):  # ältere Sicherungen ohne Positionen lassen die vorhandenen stehen
+        positions = {}
+        for sym, v in list(body["positions"].items())[:POS_MAX]:
+            if SYMBOL_RE.match(str(sym)) and isinstance(v, dict):
+                try:
+                    positions[sym] = clean_position(v)
+                except ValueError:
+                    pass
     with fav_lock:
         save_favs(user, {"lists": lists})
     with draw_lock:
         write_json(os.path.join(user_dir(user), "drawings.json"), clean_draws)
     if prefs is not None:
         save_prefs(user, prefs)
+    if positions is not None:
+        with pos_lock:
+            write_json(os.path.join(user_dir(user), "positions.json"), positions)
     return {"lists": len(lists), "favorites": sum(len(l["items"]) for l in lists),
-            "drawings": sum(len(v) for v in clean_draws.values()), "prefs": prefs is not None}
+            "drawings": sum(len(v) for v in clean_draws.values()), "prefs": prefs is not None,
+            "positions": len(positions or {})}
 
 
 # ---------------------------------------------------------------- Kursalarme & Telegram
@@ -1251,7 +1308,67 @@ def current_price(symbol):
     return p if isinstance(p, (int, float)) and math.isfinite(p) else None
 
 
-def alerts_action(body, user, price_of=current_price):
+# Alarm an einer Trendlinie oder einem Strahl: Die Linie läuft im Chart gerade durch die Kerzen (nicht durch die
+# Kalenderzeit – Wochenenden und Nächte zählen nicht). Deshalb rechnet der Server wie das Chart: Zeit → Kerzenposition
+# im Zeitrahmen, in dem der Alarm angelegt wurde, und nimmt den Wert der Linie an der letzten Kerze.
+LINE_TYPES = ("trend", "ray")
+AXIS_TTL = {"5m": 60, "15m": 120, "1h": 300, "1d": 900, "1wk": 3600, "1mo": 3600}
+
+
+def bar_axis(symbol, tf):
+    """Kerzenzeiten so, wie das Chart sie verwendet (Tageskerzen: Kalendertag an der Börse) und gmtoffset."""
+    def build():
+        d = chart(symbol, tf)
+        intraday, gmt = d["intraday"], d["gmtoffset"]
+        out = []
+        for c in d["candles"]:
+            t = c[0] if intraday else (c[0] + gmt) // 86400 * 86400
+            if not out or t > out[-1]:
+                out.append(t)
+        return {"times": out, "gmt": 0 if intraday else gmt}
+    return cached(("axis", symbol, tf), AXIS_TTL[tf], build)
+
+
+def to_logical(times, t):
+    """Kerzenposition (auch zwischen und außerhalb der Kerzen) – wie timeToLogical in draw.js."""
+    n = len(times)
+    diffs = sorted(times[i] - times[i - 1] for i in range(max(1, n - 60), n))
+    step = diffs[len(diffs) // 2] if diffs else 86400
+    if t <= times[0]:
+        return (t - times[0]) / step
+    if t >= times[-1]:
+        return n - 1 + (t - times[-1]) / step
+    i = bisect.bisect_right(times, t) - 1
+    return i + (t - times[i]) / (times[i + 1] - times[i])
+
+
+def line_level(line, axis):
+    """Wert der Linie an der letzten Kerze (Originalwährung)."""
+    times = axis["times"]
+    if len(times) < 2:
+        raise ValueError("Zu wenige Kerzen für die Linie")
+    (a, b), gmt = line["points"], axis["gmt"]
+    l1, l2, ln = to_logical(times, a["t"] + gmt), to_logical(times, b["t"] + gmt), len(times) - 1
+    if abs(l2 - l1) < 1e-6:
+        raise ValueError("Senkrechte Linie – kein Alarm möglich")
+    if line["type"] == "ray" and l2 < l1:
+        raise ValueError("Der Strahl zeigt nach links – kein Alarm möglich")
+    k = (ln - l1) / (l2 - l1)
+    if line.get("log"):
+        if a["p"] <= 0 or b["p"] <= 0:
+            raise ValueError("Ungültige Linie")
+        return math.exp(math.log(a["p"]) + (math.log(b["p"]) - math.log(a["p"])) * k)
+    return a["p"] + (b["p"] - a["p"]) * k
+
+
+def clean_line(v):
+    if not isinstance(v, dict) or v.get("type") not in LINE_TYPES or v.get("tf") not in INTERVALS:
+        raise ValueError("Ungültige Linie")
+    d = clean_drawing({"id": v.get("drawing"), "type": v["type"], "points": v.get("points")})
+    return {"drawing": d["id"], "type": d["type"], "points": d["points"], "tf": v["tf"], "log": bool(v.get("log"))}
+
+
+def alerts_action(body, user, price_of=current_price, axis_of=bar_axis):
     action = body.get("action")
     with alert_lock:
         alerts = load_alerts(user)
@@ -1259,27 +1376,52 @@ def alerts_action(body, user, price_of=current_price):
             symbol = clean_text(body.get("symbol"), 30)
             if not SYMBOL_RE.match(symbol):
                 raise ValueError("Ungültiges Symbol")
-            try:
-                target = float(body.get("price"))
-            except (TypeError, ValueError):
-                raise ValueError("Kurs fehlt")
-            if not math.isfinite(target) or target <= 0:
-                raise ValueError("Kurs muss größer als 0 sein")
             if len(alerts) >= ALERT_MAX:
                 raise ValueError(f"Höchstens {ALERT_MAX} Alarme")
-            now_p = price_of(symbol)
-            # Richtung aus dem aktuellen Kurs: darüber → "steigt auf", darunter → "fällt auf"
-            d = body.get("dir")
-            if d not in ("above", "below"):
-                if now_p is None:
-                    raise ValueError("Aktueller Kurs unbekannt – bitte Richtung angeben")
-                d = "above" if target >= now_p else "below"
+            kind = body.get("kind") or "price"
+            extra = {}
+            if kind == "move":
+                # Tagesbewegung: "above" = steigt heute um mindestens pct %, "below" = fällt um mindestens pct %
+                try:
+                    pct = float(body.get("pct"))
+                except (TypeError, ValueError):
+                    raise ValueError("Prozentwert fehlt")
+                if not math.isfinite(pct) or not 0 < pct <= 1000:
+                    raise ValueError("Prozentwert muss größer als 0 sein")
+                d = body.get("dir")
+                if d not in ("above", "below"):
+                    raise ValueError("Richtung fehlt")
+                target, extra = None, {"pct": pct}
+            elif kind in ("price", "line"):
+                if kind == "line":
+                    line = clean_line(body.get("line"))
+                    try:
+                        target = line_level(line, axis_of(symbol, line["tf"]))
+                    except UpstreamError:
+                        raise ValueError("Kerzen für die Linie nicht abrufbar – bitte später noch einmal")
+                    extra = {"line": line}
+                else:
+                    try:
+                        target = float(body.get("price"))
+                    except (TypeError, ValueError):
+                        raise ValueError("Kurs fehlt")
+                if not math.isfinite(target) or target <= 0:
+                    raise ValueError("Kurs muss größer als 0 sein")
+                now_p = price_of(symbol)
+                # Richtung aus dem aktuellen Kurs: darüber → "steigt auf", darunter → "fällt auf"
+                d = body.get("dir") if kind == "price" else None
+                if d not in ("above", "below"):
+                    if now_p is None:
+                        raise ValueError("Aktueller Kurs unbekannt – bitte Richtung angeben")
+                    d = "above" if target >= now_p else "below"
+            else:
+                raise ValueError("Unbekannte Alarmart")
             alerts.append({
-                "id": new_list_id({a["id"] for a in alerts}), "symbol": symbol,
+                "id": new_list_id({a["id"] for a in alerts}), "kind": kind, "symbol": symbol,
                 "name": clean_text(body.get("name")) or symbol, "price": target, "dir": d,
                 "currency": clean_text(body.get("currency"), 5).upper(),
                 "note": clean_text(body.get("note"), 120), "active": True,
-                "created": int(time.time()), "triggered": None, "hit": None,
+                "created": int(time.time()), "triggered": None, "hit": None, **extra,
             })
         elif action in ("remove", "rearm"):
             a = next((x for x in alerts if x["id"] == body.get("id")), None)
@@ -1288,14 +1430,37 @@ def alerts_action(body, user, price_of=current_price):
             if action == "remove":
                 alerts.remove(a)
             else:
-                now_p = price_of(a["symbol"])
-                if now_p is not None:  # Richtung neu bestimmen, sonst löste er sofort wieder aus
-                    a["dir"] = "above" if a["price"] >= now_p else "below"
+                if a.get("kind") == "line":
+                    a["resync"] = True  # Seite der Linie bei der nächsten Prüfung neu bestimmen, ohne auszulösen
+                elif a.get("kind") != "move":
+                    now_p = price_of(a["symbol"])
+                    if now_p is not None:  # Richtung neu bestimmen, sonst löste er sofort wieder aus
+                        a["dir"] = "above" if a["price"] >= now_p else "below"
                 a.update(active=True, triggered=None, hit=None)
         else:
             raise ValueError("Unbekannte Aktion")
         save_alerts(user, alerts)
         return {"alerts": alerts}
+
+
+def sync_line_alerts(user, symbol, drawings):
+    """Nach dem Speichern der Zeichnungen: Alarme an verschobenen Linien mitziehen. Gelöschte Linien behalten ihren
+    Alarm mit den letzten Punkten (er lässt sich unter ☰ → Kursalarme löschen)."""
+    by_id = {d["id"]: d for d in drawings if d["type"] in LINE_TYPES}
+    with alert_lock:
+        alerts = load_alerts(user)
+        changed = False
+        for a in alerts:
+            ln = a.get("line")
+            if a.get("kind") != "line" or a["symbol"] != symbol or not ln or ln["drawing"] not in by_id:
+                continue
+            d = by_id[ln["drawing"]]
+            if d["points"] != ln["points"] or d["type"] != ln["type"]:
+                ln.update(points=d["points"], type=d["type"])
+                a["resync"] = True
+                changed = True
+        if changed:
+            save_alerts(user, alerts)
 
 
 def fmt_price(v, lang="de"):
@@ -1309,12 +1474,23 @@ def alert_message(a, price, change, lang="de"):
     de = lang != "en"
     cur = f" {a['currency']}" if a.get("currency") else ""
     up = a["dir"] == "above"
-    head = (f"🔔 {a['name']} ({a['symbol']}) ist auf {fmt_price(a['price'], lang)}{cur} {'gestiegen' if up else 'gefallen'}" if de else
-            f"🔔 {a['name']} ({a['symbol']}) {'rose to' if up else 'fell to'} {fmt_price(a['price'], lang)}{cur}")
+    kind = a.get("kind") or "price"
+    fmt_pct = (lambda v: f"{v:+.2f} %".replace(".", ",")) if de else (lambda v: f"{v:+.2f}%")
+    if kind == "move":
+        lim = f"{a['pct']:g}".replace(".", ",") if de else f"{a['pct']:g}"
+        head = (f"🔔 {a['name']} ({a['symbol']}) ist heute um {fmt_pct(change)} {'gestiegen' if up else 'gefallen'} (Alarm ab {lim} %)" if de else
+                f"🔔 {a['name']} ({a['symbol']}) is {'up' if up else 'down'} {fmt_pct(change)} today (alert at {lim}%)")
+    elif kind == "line":
+        trend = a["line"]["type"] == "trend"
+        what = ("die Trendlinie" if trend else "den Strahl") if de else ("trend line" if trend else "ray")
+        head = (f"🔔 {a['name']} ({a['symbol']}) hat {what} bei {fmt_price(a['price'], lang)}{cur} nach {'oben' if up else 'unten'} durchbrochen" if de else
+                f"🔔 {a['name']} ({a['symbol']}) broke {'above' if up else 'below'} the {what} at {fmt_price(a['price'], lang)}{cur}")
+    else:
+        head = (f"🔔 {a['name']} ({a['symbol']}) ist auf {fmt_price(a['price'], lang)}{cur} {'gestiegen' if up else 'gefallen'}" if de else
+                f"🔔 {a['name']} ({a['symbol']}) {'rose to' if up else 'fell to'} {fmt_price(a['price'], lang)}{cur}")
     now = (f"Aktuell {fmt_price(price, lang)}{cur}" if de else f"Now {fmt_price(price, lang)}{cur}")
-    if isinstance(change, (int, float)) and math.isfinite(change):
-        pct = f"{change:+.2f} %".replace(".", ",") if de else f"{change:+.2f}%"
-        now += f" · {'heute' if de else 'today'} {pct}"
+    if isinstance(change, (int, float)) and math.isfinite(change) and kind != "move":
+        now += f" · {'heute' if de else 'today'} {fmt_pct(change)}"
     lines = [head, now]
     if a.get("note"):
         lines.append(("Notiz: " if de else "Note: ") + a["note"])
@@ -1323,7 +1499,17 @@ def alert_message(a, price, change, lang="de"):
     return "\n".join(lines)
 
 
-def check_alerts(fetch_quotes=quote_list, send=None):
+def alert_hit(a, q):
+    """Löst der Alarm beim Kurs q aus? Linien-Alarme brauchen a["price"] = aktueller Wert der Linie."""
+    if a.get("kind") == "move":
+        ch = q.get("changePct")
+        if not isinstance(ch, (int, float)) or not math.isfinite(ch):
+            return False
+        return ch >= a["pct"] if a["dir"] == "above" else ch <= -a["pct"]
+    return q["price"] >= a["price"] if a["dir"] == "above" else q["price"] <= a["price"]
+
+
+def check_alerts(fetch_quotes=quote_list, send=None, axis_of=bar_axis):
     """Eine Prüfrunde über alle Benutzer. Gibt die Zahl ausgelöster Alarme zurück."""
     send = send or tg_notify
     users_dir = os.path.join(DATA, "users")
@@ -1342,19 +1528,41 @@ def check_alerts(fetch_quotes=quote_list, send=None):
             pass
     fired = 0
     for n, lst in active.items():
-        hits = []
+        hits, updates = [], {}
         for a in lst:
             q = got.get(a["symbol"])
-            if q and (q["price"] >= a["price"] if a["dir"] == "above" else q["price"] <= a["price"]):
+            if not q:
+                continue
+            if a.get("kind") == "line":
+                try:
+                    level = line_level(a["line"], axis_of(a["symbol"], a["line"]["tf"]))
+                except (UpstreamError, ValueError):
+                    continue
+                if not math.isfinite(level) or level <= 0:
+                    continue
+                if a.get("resync"):  # Linie verschoben oder wieder scharf: nur die Seite neu bestimmen, nicht auslösen
+                    updates[a["id"]] = {"price": level, "dir": "above" if level >= q["price"] else "below", "resync": None}
+                    continue
+                if level != a["price"]:
+                    updates[a["id"]] = {"price": level}  # aktueller Wert der Linie für App und Nachricht
+                a = {**a, "price": level}
+            if alert_hit(a, q):
                 hits.append((a["id"], q))
-        if not hits:
+        if not hits and not updates:
             continue
         with alert_lock:  # neu laden: der Benutzer kann inzwischen etwas geändert haben
             alerts = load_alerts(n)
             ids = dict(hits)
             done = []
             for a in alerts:
-                if a["id"] in ids and a.get("active"):
+                if not a.get("active"):
+                    continue
+                for k, v in updates.get(a["id"], {}).items():
+                    if v is None:
+                        a.pop(k, None)
+                    else:
+                        a[k] = v
+                if a["id"] in ids:
                     q = ids[a["id"]]
                     a.update(active=False, triggered=int(time.time()), hit=q["price"])
                     done.append((a, q))
@@ -1596,6 +1804,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"prefs": load_prefs(user)})
             if url.path == "/api/alerts":
                 return self.send_json({"alerts": load_alerts(user)})
+            if url.path == "/api/positions":
+                return self.send_json({"positions": load_positions(user)})
             if url.path == "/api/telegram":
                 return self.send_json(telegram_status(user))
             if url.path == "/api/users":
@@ -1646,6 +1856,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(favorites_action(body, user))
             if url.path == "/api/alerts":
                 return self.send_json(alerts_action(body, user))
+            if url.path == "/api/positions":
+                return self.send_json(positions_action(body, user))
             if url.path == "/api/telegram":
                 return self.send_json(telegram_action(body, user))
             return self.send_json({"error": "Nicht gefunden"}, 404)

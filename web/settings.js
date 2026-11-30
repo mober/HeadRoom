@@ -283,8 +283,10 @@ async function importData(file) {
     if (lang && lang !== "system") prefs.lang = lang;
   }
   try {
-    const r = await api("api/import", { lists, drawings: data.drawings || {}, ...(prefs ? { prefs } : {}) });
-    toast(L(`Geladen: ${r.lists} ${r.lists === 1 ? "Liste" : "Listen"} mit ${r.favorites} Titeln, ${r.drawings} Zeichnungen`, `Loaded: ${r.lists} ${r.lists === 1 ? "list" : "lists"} with ${r.favorites} symbols, ${r.drawings} drawings`));
+    const pos = data.positions && typeof data.positions === "object" ? { positions: data.positions } : {};
+    const r = await api("api/import", { lists, drawings: data.drawings || {}, ...(prefs ? { prefs } : {}), ...pos });
+    toast(L(`Geladen: ${r.lists} ${r.lists === 1 ? "Liste" : "Listen"} mit ${r.favorites} Titeln, ${r.drawings} Zeichnungen${r.positions ? `, ${r.positions} Positionen` : ""}`,
+      `Loaded: ${r.lists} ${r.lists === 1 ? "list" : "lists"} with ${r.favorites} symbols, ${r.drawings} drawings${r.positions ? `, ${r.positions} positions` : ""}`));
     try { sessionStorage.removeItem("prefsReload"); } catch (err) {}
     setTimeout(() => location.reload(), 800); // übernimmt beim Neuladen auch die Einstellungen aus dem Konto
   } catch (err) { toast(L("Import fehlgeschlagen: ", "Import failed: ") + err.message); }

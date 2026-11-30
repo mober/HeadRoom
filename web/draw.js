@@ -20,6 +20,7 @@ const DRAW_TOOLS = [
 const DRAW_COLORS = ["#2962ff", "#f23645", "#089981", "#f5a623", "#9c27b0", "#787b86"];
 const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const ONE_POINT = new Set(["hline", "vline", "text"]);
+const ALERT_LINES = new Set(["hline", "trend", "ray"]); // Zeichnungen, an die sich ein Kursalarm hängen lässt
 
 const draw = {
   symbol: null,
@@ -107,6 +108,19 @@ function paneSize() {
   return { W: chart.timeScale().width(), H: el.clientHeight - chart.timeScale().height(), FW: el.clientWidth, FH: el.clientHeight };
 }
 
+// Wert einer Trendlinie/eines Strahls an der letzten Kerze in Originalwährung – so rechnet auch der Server den Alarm
+function lineLevelNow(d) {
+  if (!lastCandles.length) return null;
+  const [a, b] = d.points, l1 = timeToLogical(a.t), l2 = timeToLogical(b.t), ln = lastCandles.length - 1;
+  if (Math.abs(l2 - l1) < 1e-6 || (d.type === "ray" && l2 < l1)) return null;
+  const k = (ln - l1) / (l2 - l1);
+  if (state.log) return a.p > 0 && b.p > 0 ? Math.exp(Math.log(a.p) + (Math.log(b.p) - Math.log(a.p)) * k) : null;
+  return a.p + (b.p - a.p) * k;
+}
+// Aktiver Alarm an dieser Zeichnung? (alerts.js)
+const lineAlert = (id) => typeof alertState !== "undefined" &&
+  alertState.list.some((a) => a.active && a.kind === "line" && a.symbol === draw.symbol && a.line?.drawing === id);
+
 // ---------------------------------------------------------------- Zeichnen
 
 const fmtP = (p) => price(p, state.current?.type);
@@ -140,6 +154,11 @@ function shapeSvg(d, sz, selected) {
   switch (d.type) {
     case "trend":
       s = seg(a.x, a.y, b.x, b.y, c);
+      // Mit Alarm: gestrichelt nach rechts verlängert – so weit zählt die Linie für den Alarm
+      if (lineAlert(d.id) && b.x !== a.x) {
+        const [l, r] = a.x < b.x ? [a, b] : [b, a], k = (sz.W + 10 - r.x) / (r.x - l.x);
+        if (k > 0) s += `<line x1="${r.x}" y1="${r.y}" x2="${sz.W + 10}" y2="${r.y + (r.y - l.y) * k}" stroke="${c}" stroke-width="1.2" stroke-dasharray="5 4" opacity=".8"/>`;
+      }
       break;
     case "ray": {
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, k = (sz.W + sz.H) * 3 / len;
@@ -196,6 +215,11 @@ function shapeSvg(d, sz, selected) {
     case "text":
       s = `<text class="hitfill dtext" x="${a.x}" y="${a.y}" fill="${c}" stroke="${panel}" stroke-width="3" paint-order="stroke">${esc(d.text || "Text")}</text>`;
       break;
+  }
+  if ((d.type === "trend" || d.type === "ray") && lineAlert(d.id) && b.x !== a.x) {
+    // Glocke dort, wo die Linie den rechten Rand erreicht
+    const x = sz.W - 14, y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+    if (isFinite(y) && y > 8 && y < sz.H - 4) s += `<text x="${x}" y="${y - 6}" class="lbl" text-anchor="middle">🔔</text>`;
   }
   if (selected) {
     const hs = d.type === "hline" ? [{ x: Math.min(sz.W - 20, Math.max(20, a.x)), y: a.y }]
@@ -290,7 +314,7 @@ function renderProps() {
   el.hidden = false;
   el.innerHTML = DRAW_COLORS.map((c) => `<button type="button" class="sw${c === d.color ? " on" : ""}" data-color="${c}" style="background:${c}" aria-label="${L("Farbe", "Color")} ${c}"></button>`).join("") +
     (d.type === "text" ? `<button type="button" data-act="edit" title="${L("Text bearbeiten", "Edit text")}">✎</button>` : "") +
-    (d.type === "hline" ? `<button type="button" data-act="alert" title="${L("Kursalarm an dieser Linie", "Price alert at this line")}" aria-label="${L("Kursalarm an dieser Linie", "Price alert at this line")}">🔔</button>` : "") +
+    (ALERT_LINES.has(d.type) ? `<button type="button" data-act="alert" title="${L("Kursalarm an dieser Linie", "Price alert at this line")}" aria-label="${L("Kursalarm an dieser Linie", "Price alert at this line")}">🔔</button>` : "") +
     `<button type="button" data-act="clone" title="${L("Klonen (⌘D / Strg+D, oder ⌥/Alt + Ziehen)", "Clone (⌘D / Ctrl+D, or ⌥/Alt + drag)")}" aria-label="${L("Zeichnung klonen", "Clone drawing")}">${ICON('<rect x="6" y="6" width="9" height="9" rx="1.5"/><path d="M12 6V4.5A1.5 1.5 0 0 0 10.5 3h-6A1.5 1.5 0 0 0 3 4.5v6A1.5 1.5 0 0 0 4.5 12H6"/>')}</button>` +
     `<button type="button" data-act="del" title="${L("Löschen (Entf)", "Delete (Del)")}" aria-label="${L("Zeichnung löschen", "Delete drawing")}">${ICON('<path d="M3.5 5h11M7 5V3h4v2M5 5l.8 10h6.4L13 5"/>')}</button>`;
 }
@@ -342,7 +366,11 @@ $("drawProps").addEventListener("click", (e) => {
   if (act === "del") removeSelected();
   if (act === "clone") cloneDrawing(d, true);
   if (act === "edit") editText(d);
-  if (act === "alert") { e.stopPropagation(); openAlertForm(e.target.closest("[data-act]"), d.points[0].p); } // alerts.js
+  if (act === "alert") { // alerts.js
+    e.stopPropagation();
+    const b = e.target.closest("[data-act]");
+    if (d.type === "hline") openAlertForm(b, d.points[0].p); else openLineAlertForm(b, d);
+  }
 });
 
 function removeSelected() {

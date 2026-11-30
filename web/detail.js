@@ -73,6 +73,7 @@ function renderHead() {
   $("vChange").innerHTML = `<span class="num ${tone(ch)}">${pct(ch)}</span> <span class="muted small">${L("heute", "today")}</span>`;
   $("vState").innerHTML = marketStatus(d);
   document.title = `${dsym(cur.symbol)} ${price(px, cur.type)} · Headroom`;
+  if (typeof renderPosHead === "function") renderPosHead(px, ccy); // positions.js
   renderStats();
 }
 
