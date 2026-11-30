@@ -112,13 +112,24 @@ Token wie in Schritt 4 ablegen. Bestehende Verbindungen bleiben erhalten, weil s
 python3 -m unittest discover -s tests     # Listen, Export/Import, Alarme, Positionen, Telegram, Datendateien, Anmeldung/Rechte, Währungen, Kursdaten – ohne Netz
 ```
 
+Linter (Regeln in `ruff.toml`, muss ohne Meldung durchlaufen):
+
+```bash
+ruff check .                  # Installation z. B. per „pipx install ruff“, ohne Installation: uvx ruff check .
+ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
+```
+
 ## Aufbau
 
-- `server.py` – HTTP-Server mit Cache; Endpoints `/api/search?q=`, `/api/chart?symbol=&interval=5m|15m|1h|1d|1wk|1mo&ext=1`,
+- `server.py` startet nur den Server; der Code liegt im Paket `headroom/` (jedes Modul importiert nur aus den davor genannten; einzige Ausnahme: `drawings` ruft beim Speichern `alerts` auf):
+  `config` (Pfade), `storage` (Datendateien, Eingaben bereinigen), `market` (Yahoo: Suche, Kerzen, Kurse, Cache, Schutz vor 429),
+  `fx` (Währungsumrechnung, Kurse der Liste), `auth` (Benutzer, Sessions, Login-Bremse), `userdata` (Listen, Einstellungen,
+  Positionen), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `api` (HTTP-Server, Endpunkte, `main()`).
+- Endpoints `/api/search?q=`, `/api/chart?symbol=&interval=5m|15m|1h|1d|1wk|1mo&ext=1`,
   `/api/quotes?symbols=a,b` (Kurs, Tagesänderung, 1-Monats-Sparkline), `/api/live`, `GET/POST /api/favorites`
   (Listen: createList, renameList, deleteList, moveList; Titel mit `list`: add, remove, regroup, move, reorder,
   copyTo, moveTo, reset), `GET/POST /api/drawings`, `GET /api/export`, `POST /api/import`.
-  `&cur=EUR` an `/api/chart` und `/api/quotes` rechnet um (`chart_in`, `quote_in`, Wechselkurse `<SRC><DST>=X`,
+  `&cur=EUR` an `/api/chart` und `/api/quotes` rechnet um (`chart_in`, `convert_quote` in `headroom/fx.py`, Wechselkurse `<SRC><DST>=X`,
   Pence/Cent über `MINOR_CCY`). Einordnung in Gruppen: `classify()`.
 - **Benutzerkonten:** Alle `/api/*` außer `/api/login`, `/api/logout`, `/api/me` verlangen eine Anmeldung (Cookie
   `wl_session`, HttpOnly, SameSite=Lax, 90 Tage; auf dem Server per `X-Forwarded-Proto` auch Secure). Benutzer in

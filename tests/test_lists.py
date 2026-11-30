@@ -9,17 +9,17 @@ import unittest
 TMP = tempfile.mkdtemp(prefix="headroom-test-")
 os.environ["WATCHLIST_DATA"] = TMP
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-import server  # noqa: E402  (erst nach dem Setzen von WATCHLIST_DATA importieren)
+from headroom import storage, transfer, userdata
 
 USER = "tester"
 
 
 def fav_path():
-    return os.path.join(server.user_dir(USER), "favorites.json")
+    return os.path.join(storage.user_dir(USER), "favorites.json")
 
 
 def act(**body):
-    return server.favorites_action(body, USER)
+    return userdata.favorites_action(body, USER)
 
 
 def item(sym, cls="Aktien", sub=""):
@@ -29,30 +29,30 @@ def item(sym, cls="Aktien", sub=""):
 class ListsTest(unittest.TestCase):
     def setUp(self):
         import shutil
-        shutil.rmtree(server.user_dir(USER), ignore_errors=True)
+        shutil.rmtree(storage.user_dir(USER), ignore_errors=True)
 
     def write_old(self, items):
-        server.write_json(fav_path(), {"items": items})
+        storage.write_json(fav_path(), {"items": items})
 
     def first(self):
-        return server.load_favs(USER)["lists"][0]
+        return userdata.load_favs(USER)["lists"][0]
 
     # --- Migration
     def test_migration_from_single_list(self):
         self.write_old([item("AAPL"), item("SAP.DE")])
-        data = server.load_favs(USER)
+        data = userdata.load_favs(USER)
         self.assertEqual(len(data["lists"]), 1)
         lst = data["lists"][0]
         self.assertEqual(lst["name"], "Watchlist")
-        self.assertRegex(lst["id"], server.LIST_ID_RE)
+        self.assertRegex(lst["id"], userdata.LIST_ID_RE)
         self.assertEqual([i["symbol"] for i in lst["items"]], ["AAPL", "SAP.DE"])
         # Sicherung der alten Datei und neues Format auf Platte
-        with open(os.path.join(server.user_dir(USER), "favorites.v1.json")) as f:
+        with open(os.path.join(storage.user_dir(USER), "favorites.v1.json")) as f:
             self.assertEqual(len(json.load(f)["items"]), 2)
         with open(fav_path()) as f:
             self.assertIn("lists", json.load(f))
         # zweites Laden ändert nichts mehr (gleiche ID)
-        self.assertEqual(server.load_favs(USER)["lists"][0]["id"], lst["id"])
+        self.assertEqual(userdata.load_favs(USER)["lists"][0]["id"], lst["id"])
 
     def test_new_user_gets_starter_list(self):
         lst = self.first()
@@ -79,7 +79,7 @@ class ListsTest(unittest.TestCase):
             act(action="deleteList", list=main)  # letzte Liste bleibt
 
     def test_list_limit(self):
-        for i in range(server.LIST_MAX - 1):
+        for i in range(userdata.LIST_MAX - 1):
             act(action="createList", name=f"L{i}")
         with self.assertRaises(ValueError):
             act(action="createList", name="zu viel")
@@ -140,28 +140,28 @@ class ListsTest(unittest.TestCase):
         self.write_old([item("AAPL")])
         depot = act(action="createList", name="Depot")["created"]
         act(action="add", list=depot, symbol="SAP.DE", type="EQUITY")
-        exp = server.export_all(USER)
+        exp = transfer.export_all(USER)
         self.assertEqual(exp["version"], 4)
         self.assertEqual([l["name"] for l in exp["lists"]], ["Watchlist", "Depot"])
         act(action="deleteList", list=depot)
-        r = server.import_all(json.loads(json.dumps(exp)), USER)
+        r = transfer.import_all(json.loads(json.dumps(exp)), USER)
         self.assertEqual((r["lists"], r["favorites"]), (2, 2))
-        lists = server.load_favs(USER)["lists"]
+        lists = userdata.load_favs(USER)["lists"]
         self.assertEqual([l["id"] for l in lists], [l["id"] for l in exp["lists"]])
 
     def test_import_old_backup_with_single_list(self):
-        r = server.import_all({"favorites": [item("AAPL"), item("AAPL"), item("bad symbol!")], "drawings": {}}, USER)
+        r = transfer.import_all({"favorites": [item("AAPL"), item("AAPL"), item("bad symbol!")], "drawings": {}}, USER)
         self.assertEqual((r["lists"], r["favorites"]), (1, 1))
         lst = self.first()
         self.assertEqual((lst["name"], [i["symbol"] for i in lst["items"]]), ("Watchlist", ["AAPL"]))
 
     def test_import_renames_duplicate_list_names_and_rejects_garbage(self):
-        r = server.import_all({"lists": [{"name": "Depot", "items": []}, {"name": "depot", "items": [item("X")]}]}, USER)
-        self.assertEqual([l["name"] for l in server.load_favs(USER)["lists"]], ["Depot", "depot (2)"])
+        r = transfer.import_all({"lists": [{"name": "Depot", "items": []}, {"name": "depot", "items": [item("X")]}]}, USER)
+        self.assertEqual([l["name"] for l in userdata.load_favs(USER)["lists"]], ["Depot", "depot (2)"])
         self.assertEqual(r["favorites"], 1)
         for bad in ({}, {"lists": []}, {"lists": "x"}, {"lists": [{"name": "ohne items"}]}):
             with self.assertRaises(ValueError):
-                server.import_all(bad, USER)
+                transfer.import_all(bad, USER)
 
 
 def tearDownModule():

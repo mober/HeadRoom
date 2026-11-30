@@ -1,0 +1,24 @@
+# Linter für den Python-Code: ruff check .   (Installation z. B. per "pipx install ruff" oder "uvx ruff check .")
+target-version = "py39"   # README verspricht Python 3.9+
+line-length = 160         # Stil des Projekts: lieber eine lange Zeile als drei kurze
+
+[lint]
+select = [
+    "E", "W",   # Formfehler
+    "F",        # echte Fehler: undefinierte/unbenutzte Namen, falsche f-Strings …
+    "B",        # typische Fallen (veränderliche Standardwerte, verschluckte Ausnahmen …)
+    "I",        # Import-Reihenfolge
+    "UP",       # veraltete Schreibweisen
+    "SIM",      # unnötig umständlicher Code
+    "PLE", "PLW",
+    "RUF",
+]
+ignore = [
+    "E741",     # l als Variablenname: bei Kerzen ist l = low üblich
+    "E731",     # kleine lambda-Hilfen wie arg = lambda k: … sind hier gewollt
+    "RUF001", "RUF002", "RUF003",  # deutsche Texte mit „“, – und × sind Absicht
+    "SIM105",   # try/except/pass ist hier lesbarer als contextlib.suppress
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["E402"]  # server-Module erst nach dem Setzen von WATCHLIST_DATA importieren
