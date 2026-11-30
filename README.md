@@ -67,6 +67,45 @@ Zeichnungen gelten je Titel für alle Zeitrahmen und liegen in `data/drawings.js
 - Schutz vor dem Yahoo-Limit: nach HTTP 429 pausiert der Server alle Anfragen (60 s, verdoppelt bis 15 Min.) und
   liefert die letzten bekannten Werte; Hinweis in der Seitenleiste. Anfragen der letzten Stunde: Menü ☰ → Über bzw. `/api/status`.
 
+## Telegram-Bot für Kursalarme anlegen
+
+Einmalig nötig, damit ausgelöste Alarme per Telegram ankommen. Ohne Bot funktionieren die Alarme auch, sie erscheinen
+dann nur in der App.
+
+1. **Bot erstellen:** In Telegram den offiziellen **@BotFather** öffnen (blauer Haken – auf den genauen Namen achten)
+   und `/newbot` senden.
+   - **Name:** frei wählbar, wird im Chat angezeigt, z. B. `Headroom Alarme`.
+   - **Benutzername:** eindeutig, muss auf `bot` enden, z. B. `headroom_alarm_bot`. Darüber findet man den Bot
+     (`t.me/<benutzername>`).
+2. **Token sichern:** BotFather antwortet mit einem Token der Form `123456789:AA…`. Das Token ist der Schlüssel zum
+   Bot – wer es hat, kann in seinem Namen Nachrichten senden. Nicht ins Repo, nicht in Chats oder Tickets kopieren.
+3. **Optional, aber hilfreich** (alles bei @BotFather):
+   - `/setdescription` – Text, den man vor dem ersten „Starten“ sieht, z. B. „Kursalarme aus Headroom. Verbinden in
+     der App unter ☰ → Kursalarme.“
+   - `/setuserpic` – Bild, z. B. `web/icons/icon-512.png`.
+   - `/setcommands` – Befehlsliste für das Menü im Chat:
+     ```
+     start - Mit Headroom verbinden (Link aus der App nutzen)
+     stop - Keine Kursalarme mehr an diesen Chat
+     ```
+   - `/setjoingroups` → **Disable**: Der Bot ist nur für Einzelchats gedacht.
+4. **Token auf dem Server ablegen** (Details in `deploy/README.md`, Abschnitt „Telegram“):
+   ```
+   ssh maxheadroom
+   install -d -m 700 /etc/watchlist
+   read -rsp "Bot-Token: " T && printf 'TELEGRAM_BOT_TOKEN=%s\n' "$T" > /etc/watchlist/telegram.env && unset T
+   chmod 600 /etc/watchlist/telegram.env && systemctl restart watchlist
+   journalctl -u watchlist -n 5      # muss "Telegram-Bot: @<benutzername>" zeigen
+   ```
+   Lokal genügt `TELEGRAM_BOT_TOKEN=… ./start.sh` (dann aber nicht gleichzeitig mit dem Server: Telegram liefert
+   die Nachrichten an den Bot nur an einen Abrufer aus).
+5. **Konto verbinden:** In Headroom ☰ → Kursalarme → „Mit Telegram verbinden“ → „Telegram öffnen“ → im Chat mit dem
+   Bot „Starten“ tippen. Die App zeigt danach „Telegram verbunden“; „Testnachricht“ prüft den Weg. Jeder Benutzer
+   verbindet sein eigenes Konto; `/stop` im Chat oder „Trennen“ in der App hebt die Verbindung auf.
+
+**Token austauschen** (z. B. wenn es versehentlich weitergegeben wurde): bei @BotFather `/revoke` → Bot wählen → neues
+Token wie in Schritt 4 ablegen. Bestehende Verbindungen bleiben erhalten, weil sie an der Chat-ID hängen, nicht am Token.
+
 ## Tests
 
 ```bash
