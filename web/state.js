@@ -54,7 +54,7 @@ const state = {
   range: null,         // gewählter Zeitraum-Knopf (1D, 5D, …) oder null
 };
 
-const TFS = [["5m", L("5 Min", "5m")], ["15m", L("15 Min", "15m")], ["1h", L("1 Std", "1h")], ["1d", L("1 T", "1D")], ["1wk", L("1 W", "1W")], ["1mo", L("1 M", "1M")]];
+const TFS = [["5m", L("5 Min", "5m")], ["15m", L("15 Min", "15m")], ["1h", L("1 Std", "1h")], ["4h", L("4 Std", "4h")], ["1d", L("1 T", "1D")], ["1wk", L("1 W", "1W")], ["1mo", L("1 M", "1M")]];
 const CTYPES = [["candles", L("Kerzen", "Candles")], ["line", L("Linie", "Line")], ["area", L("Fläche", "Area")]];
 const MA_KEYS = ["ma1", "ma2", "ma3"];
 const MA_COLORS = { ma1: "#f5a623", ma2: "#2962ff", ma3: "#9c27b0" };

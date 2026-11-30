@@ -89,6 +89,11 @@ class DrawingInputTest(unittest.TestCase):
         for bad in (float("nan"), float("inf"), 1e16):
             with self.assertRaises(ValueError, msg=bad):
                 drawings.clean_drawing({"type": "hline", "color": "#2962ff", "points": [{"t": 1000, "p": bad}]})
+        for typ in ("channel", "position"):  # drei Punkte, nicht weniger
+            pts = [{"t": 1000 + i, "p": 10 + i} for i in range(3)]
+            self.assertEqual(len(drawings.clean_drawing({"type": typ, "points": pts})["points"]), 3)
+            with self.assertRaises(ValueError):
+                drawings.clean_drawing({"type": typ, "points": pts[:2]})
         ok = drawings.clean_drawing({"type": "hline", "color": "#2962ff", "points": [{"t": 1000, "p": 12.5}]})
         self.assertEqual(ok["points"], [{"t": 1000, "p": 12.5}])
 

@@ -8,7 +8,8 @@ import time
 
 from .storage import clean_text, read_json, user_dir, write_json
 
-DRAW_TYPES = {"trend": 2, "ray": 2, "hline": 1, "vline": 1, "rect": 2, "fib": 2, "measure": 2, "text": 1}
+DRAW_TYPES = {"trend": 2, "ray": 2, "hline": 1, "vline": 1, "rect": 2, "fib": 2, "measure": 2, "text": 1,
+              "channel": 3, "position": 3}
 DRAW_MAX = 300           # Zeichnungen je Titel
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 draw_lock = threading.Lock()

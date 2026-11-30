@@ -57,7 +57,7 @@ def current_price(symbol):
 # Kalenderzeit – Wochenenden und Nächte zählen nicht). Deshalb rechnet der Server wie das Chart: Zeit → Kerzenposition
 # im Zeitrahmen, in dem der Alarm angelegt wurde, und nimmt den Wert der Linie an der letzten Kerze.
 LINE_TYPES = ("trend", "ray")
-AXIS_TTL = {"5m": 60, "15m": 120, "1h": 300, "1d": 900, "1wk": 3600, "1mo": 3600}
+AXIS_TTL = {"5m": 60, "15m": 120, "1h": 300, "4h": 300, "1d": 900, "1wk": 3600, "1mo": 3600}
 
 
 def bar_axis(symbol, tf):

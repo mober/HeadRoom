@@ -143,6 +143,48 @@ class FxTest(unittest.TestCase):
         self.assertEqual(got["BAD"], {"symbol": "BAD", "error": "Titel nicht gefunden"})
 
 
+class FourHourTest(unittest.TestCase):
+    """4h-Kerzen aus Stundenkerzen: Blöcke ab der ersten Kerze des Börsentags, OHLC und Volumen zusammengefasst."""
+    H = 3600
+
+    def agg(self, candles, gmt=0):
+        return market.aggregate_hours({"gmtoffset": gmt, "interval": "1h", "candles": candles}, 4)
+
+    def test_crypto_blocks_start_at_midnight_utc(self):
+        day = 20000 * 86400
+        hours = [[day + i * self.H, 10 + i, 20 + i, 5 + i, 11 + i, 1] for i in range(10)]  # 00:00 … 09:00
+        hours.append([day + 9 * self.H + 1260, 19, 40, 1, 21, 1])  # laufende Kerze mit krummer Zeit (09:21)
+        out = self.agg(hours)["candles"]
+        self.assertEqual([c[0] for c in out], [day, day + 4 * self.H, day + 8 * self.H])
+        self.assertEqual(out[0], [day, 10, 23, 5, 14, 4])  # Eröffnung der ersten, Hoch/Tief über alle, Schluss der letzten
+        self.assertEqual(out[2], [day + 8 * self.H, 18, 40, 1, 21, 3])
+
+    def test_stock_blocks_follow_session_start(self):
+        ny, day = -5 * self.H, 20000 * 86400
+        start = day + 14 * self.H + 1800  # 9:30 New York = 14:30 UTC
+        hours = [[start + i * self.H, 1, 2, 0.5, 1.5, 1] for i in range(7)]  # 9:30 … 15:30
+        hours += [[start + 86400 + i * self.H, 1, 2, 0.5, 1.5, 1] for i in range(2)]  # nächster Tag
+        out = self.agg(hours, ny)["candles"]
+        self.assertEqual([c[0] for c in out], [start, start + 4 * self.H, start + 86400])
+        self.assertEqual([c[5] for c in out], [4, 3, 2])
+
+    def test_extended_flag_only_when_all_hours_outside(self):
+        day = 20000 * 86400
+        hours = [[day + i * self.H, 1, 1, 1, 1, 0, 1] for i in range(4)]
+        hours += [[day + (4 + i) * self.H, 1, 1, 1, 1, 0] + ([1] if i else []) for i in range(4)]
+        out = self.agg(hours)["candles"]
+        self.assertEqual([len(c) for c in out], [7, 6])
+
+    def test_chart_4h_uses_hourly_data(self):
+        day = 20000 * 86400
+        hourly = {"gmtoffset": 0, "interval": "1h", "intraday": True, "candles": [[day + i * self.H, 1, 1, 1, 1, 1] for i in range(8)]}
+        market.cache.data.clear()
+        real = market.chart
+        with mock.patch.object(market, "chart", side_effect=lambda s, tf, ext=False: hourly if tf == "1h" else real(s, tf, ext)):
+            d = market.chart("BTC-USD", "4h")
+        self.assertEqual((d["interval"], len(d["candles"]), d["intraday"]), ("4h", 2, True))
+
+
 class ClassifyTest(unittest.TestCase):
     def test_groups(self):
         cases = [

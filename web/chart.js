@@ -267,7 +267,7 @@ $("ranges").addEventListener("click", (e) => {
 
 function defaultRange() {
   // Startausschnitt je Zeitrahmen, damit "max" nicht 40 Jahre zusammenquetscht
-  const bars = { "5m": 160, "15m": 160, "1h": 200, "1d": 260, "1wk": 260, "1mo": 240 }[state.tf] || 200;
+  const bars = { "5m": 160, "15m": 160, "1h": 200, "4h": 200, "1d": 260, "1wk": 260, "1mo": 240 }[state.tf] || 200;
   const n = lastCandles.length;
   if (n > bars) chart.timeScale().setVisibleLogicalRange({ from: n - bars, to: n + 4 });
   else chart.timeScale().fitContent();

@@ -10,16 +10,20 @@ const DRAW_TOOLS = [
   ["cursor", L("Zeiger (Esc)", "Cursor (Esc)"), ICON('<path d="M4 2.5l10 6-4.2 1.1L7.6 14z" fill="currentColor" stroke="none"/>')],
   ["trend", L("Trendlinie (Alt+T)", "Trend line (Alt+T)"), ICON('<path d="M4 14L14 4"/><circle cx="4" cy="14" r="1.8"/><circle cx="14" cy="4" r="1.8"/>')],
   ["ray", L("Strahl – verlängert nach rechts", "Ray – extends to the right"), ICON('<path d="M4 14L17 3"/><circle cx="4" cy="14" r="1.8"/><circle cx="10" cy="8.8" r="1.8"/>')],
+  ["channel", L("Paralleler Kanal – Linie in 2 Klicks, 3. Klick setzt die Breite", "Parallel channel – line in 2 clicks, 3rd click sets the width"), ICON('<path d="M2 11L11 2M7 16l9-9"/><path d="M4.5 13.5l9-9" stroke-dasharray="1.5 2" stroke-width="1"/>')],
   ["hline", L("Horizontale Linie (Alt+H)", "Horizontal line (Alt+H)"), ICON('<path d="M1.5 9h15"/><circle cx="9" cy="9" r="1.8"/>')],
   ["vline", L("Vertikale Linie (Alt+V)", "Vertical line (Alt+V)"), ICON('<path d="M9 1.5v15"/><circle cx="9" cy="9" r="1.8"/>')],
   ["rect", L("Rechteck", "Rectangle"), ICON('<rect x="3" y="5" width="12" height="8" rx="1"/>')],
   ["fib", "Fibonacci-Retracement (Alt+F)", ICON('<path d="M2 3.5h14M2 7.2h14M2 10.8h14M2 14.5h14" stroke-width="1.3"/>')],
   ["measure", L("Messen – Preis- und Zeitspanne", "Measure – price and time range"), ICON('<path d="M9 2v14M6.5 4.5L9 2l2.5 2.5M6.5 13.5L9 16l2.5-2.5M2.5 9h4M11.5 9h4"/>')],
+  ["position", L("Long/Short-Position – Einstieg, Ziel und Stop klicken", "Long/short position – click entry, target and stop"), ICON('<rect x="3" y="2.5" width="12" height="6.5" fill="currentColor" fill-opacity=".25"/><rect x="3" y="9" width="12" height="4.5"/><path d="M3 9h12"/>')],
   ["text", "Text", ICON('<path d="M4 4h10M9 4v11"/>')],
 ];
 const DRAW_COLORS = ["#2962ff", "#f23645", "#089981", "#f5a623", "#9c27b0", "#787b86"];
 const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const ONE_POINT = new Set(["hline", "vline", "text"]);
+const THREE_POINTS = new Set(["channel", "position"]);
+const pointCount = (type) => ONE_POINT.has(type) ? 1 : THREE_POINTS.has(type) ? 3 : 2;
 const ALERT_LINES = new Set(["hline", "trend", "ray"]); // Zeichnungen, an die sich ein Kursalarm hängen lässt
 
 const draw = {
@@ -52,7 +56,8 @@ function barStep() {
   const c = lastCandles, diffs = [];
   for (let i = Math.max(1, c.length - 60); i < c.length; i++) diffs.push(c[i].time - c[i - 1].time);
   diffs.sort((a, b) => a - b);
-  stepCache = { ref: lastCandles, step: diffs.length ? diffs[diffs.length >> 1] : 86400 };
+  // Unteres Viertel statt Median: bei 4h-Aktienkerzen sind etwa die Hälfte der Abstände Nächte/Wochenenden
+  stepCache = { ref: lastCandles, step: diffs.length ? diffs[diffs.length >> 2] : 86400 };
   return stepCache.step;
 }
 function timeToLogical(t) {
@@ -157,7 +162,7 @@ function shapeSvg(d, sz, selected) {
   const pts = d.points.map(toXY);
   if (pts.some((p) => !isFinite(p.x) && !isFinite(p.y))) return "";
   const [a, b] = pts;
-  let s = "";
+  let s = "", hs = null; // hs: Griffe, falls nicht einfach die Punkte selbst
   const panel = cssVar("--panel");
   switch (d.type) {
     case "trend":
@@ -171,6 +176,33 @@ function shapeSvg(d, sz, selected) {
     case "ray": {
       const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, k = (sz.W + sz.H) * 3 / len;
       s = seg(a.x, a.y, a.x + dx * k, a.y + dy * k, c);
+      break;
+    }
+    case "channel": {
+      // Dritter Punkt legt die Parallele fest: senkrechter Abstand (in Pixeln) zur Grundlinie a–b an seiner Stelle
+      const c3 = pts[2], dy = c3 && b.x !== a.x ? c3.y - (a.y + (b.y - a.y) * (c3.x - a.x) / (b.x - a.x)) : 0;
+      s = `<polygon class="hitfill" points="${a.x},${a.y} ${b.x},${b.y} ${b.x},${b.y + dy} ${a.x},${a.y + dy}" fill="${hexA(c, 0.1)}"/>` +
+        seg(a.x, a.y, b.x, b.y, c) + seg(a.x, a.y + dy, b.x, b.y + dy, c) +
+        `<line x1="${a.x}" y1="${a.y + dy / 2}" x2="${b.x}" y2="${b.y + dy / 2}" stroke="${c}" stroke-width="1" stroke-dasharray="4 4" opacity=".7"/>`;
+      hs = [a, b, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + dy }];
+      break;
+    }
+    case "position": {
+      // Einstieg (a), Ziel (b, zugleich rechter Rand), Stop (dritter Punkt; nur sein Kurs zählt)
+      const [pe, pt, ps] = d.points.map((q) => q.p), long = pt >= pe, stop = pts[2];
+      const x = Math.min(a.x, b.x), w = Math.max(Math.abs(b.x - a.x), 1), mid = x + w / 2;
+      const up = cssVar("--up"), down = cssVar("--down");
+      s = `<rect class="hitfill" x="${x}" y="${Math.min(a.y, b.y)}" width="${w}" height="${Math.abs(b.y - a.y)}" fill="${hexA(up, 0.18)}"/>`;
+      if (stop) s += `<rect class="hitfill" x="${x}" y="${Math.min(a.y, stop.y)}" width="${w}" height="${Math.abs(stop.y - a.y)}" fill="${hexA(down, 0.18)}"/>`;
+      s += seg(x, a.y, x + w, a.y, c);
+      const off = (y) => (y < a.y ? y - 14 : y + 14);
+      s += label(mid, off(b.y), `${L("Ziel", "Target")} ${fmtP(dispP(d.points[1]))} (${pct((pt / pe - 1) * 100)})`, "#fff", "middle", up);
+      if (stop) {
+        const risk = Math.abs(pe - ps), crv = risk ? Math.abs(pt - pe) / risk : null;
+        s += label(mid, off(stop.y), `Stop ${fmtP(dispP(d.points[2]))} (${pct((ps / pe - 1) * 100)})`, "#fff", "middle", down);
+        s += label(mid, a.y, `${long ? "Long" : "Short"}${crv != null ? ` · ${L("CRV", "R/R")} ${num(crv, 2)}` : ""}`, "#fff", "middle", c);
+      }
+      hs = [a, b, { x: b.x, y: stop ? stop.y : a.y }];
       break;
     }
     case "hline":
@@ -230,8 +262,8 @@ function shapeSvg(d, sz, selected) {
     if (isFinite(y) && y > 8 && y < sz.H - 4) s += `<text x="${x}" y="${y - 6}" class="lbl" text-anchor="middle">🔔</text>`;
   }
   if (selected) {
-    const hs = d.type === "hline" ? [{ x: Math.min(sz.W - 20, Math.max(20, a.x)), y: a.y }]
-      : d.type === "vline" ? [{ x: a.x, y: sz.H / 2 }] : pts;
+    hs = hs || (d.type === "hline" ? [{ x: Math.min(sz.W - 20, Math.max(20, a.x)), y: a.y }]
+      : d.type === "vline" ? [{ x: a.x, y: sz.H / 2 }] : pts);
     s += hs.map((p, i) => `<circle class="handle" data-h="${i}" cx="${p.x}" cy="${p.y}" r="5" fill="${panel}" stroke="${c}" stroke-width="2"/>`).join("");
   }
   return `<g data-id="${esc(d.id)}"${selected ? ' class="sel"' : ""}>${s}</g>`;
@@ -245,7 +277,7 @@ function render() {
   let body = "";
   if (!draw.hidden) for (const d of draw.items) body += shapeSvg(d, sz, d.id === draw.sel);
   const pd = draw.pending;
-  if (pd && pd.hover) body += shapeSvg({ id: "_pending", type: pd.type, color: draw.color, points: [pd.points[0], pd.hover] }, sz, false);
+  if (pd && pd.hover) body += shapeSvg({ id: "_pending", type: pd.type, color: draw.color, points: [...pd.points, pd.hover] }, sz, false);
   svg.innerHTML = `<defs><clipPath id="paneClip"><rect x="0" y="0" width="${sz.W}" height="${sz.H}"/></clipPath></defs>` +
     `<g clip-path="url(#paneClip)">${body}</g><g class="axis-out"></g>`;
   // Achsenbeschriftungen (Preis bei horizontalen, Datum bei vertikalen Linien) gehören auf die Achsen, also aus dem Clip heraus
@@ -459,10 +491,14 @@ $("chart").addEventListener("pointerdown", (e) => {
     }
     return finish(draw.tool, [pt]);
   }
-  if (!draw.pending) {
+  const pd = draw.pending;
+  if (!pd) {
     draw.pending = { type: draw.tool, points: [pt], hover: pt, downX: p.x, downY: p.y, fresh: true };
+  } else if (pd.points.length + 1 < pointCount(pd.type)) {
+    pd.points.push(pt); // Kanal/Position: nächster Punkt, die Zeichnung folgt weiter der Maus
+    pd.hover = pt;
   } else {
-    finish(draw.pending.type, [draw.pending.points[0], pt]);
+    finish(pd.type, [...pd.points, pt]);
   }
   redraw();
 }, true);
@@ -488,7 +524,8 @@ $("chart").addEventListener("pointerup", (e) => {
   const p = localXY(e);
   if (Math.hypot(p.x - pd.downX, p.y - pd.downY) > 8) {
     const pt = fromXY(p.x, p.y, true);
-    if (pt) finish(pd.type, [pd.points[0], pt]);
+    if (pt && pointCount(pd.type) > 2) { pd.points.push(pt); pd.hover = pt; redraw(); }
+    else if (pt) finish(pd.type, [pd.points[0], pt]);
   }
 });
 

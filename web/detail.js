@@ -19,9 +19,9 @@ function renderToolbar() {
       : m ? L(`${m.type === "ema" ? "Exponentieller" : "Einfacher"} gleitender Durchschnitt der letzten ${n} Kerzen (${tfName})`, `${m.type === "ema" ? "Exponential" : "Simple"} moving average of the last ${n} candles (${tfName})`) : IND_TIPS[k];
     return `<button type="button" data-ind="${k}" aria-pressed="${state.inds.has(k) && !short}" ${short ? "disabled" : ""} title="${tip}">${l}</button>`;
   }).join("");
-  const intraday = ["5m", "15m", "1h"].includes(state.tf);
+  const intraday = ["5m", "15m", "1h", "4h"].includes(state.tf);
   $("extSeg").innerHTML = `<button type="button" id="extBtn" aria-pressed="${state.ext && intraday}" ${intraday ? "" : "disabled"}
-    title="${intraday ? L("Vor- und nachbörslichen Handel zeigen (nur Intraday)", "Show pre-market and after-hours trading (intraday only)") : L("Nur bei 5 Min, 15 Min und 1 Std", "Only on 5m, 15m and 1h")}">${L("Vor-/Nachbörse", "Extended hours")}</button>`;
+    title="${intraday ? L("Vor- und nachbörslichen Handel zeigen (nur Intraday)", "Show pre-market and after-hours trading (intraday only)") : L("Nur bei 5 Min bis 4 Std", "Only on 5m to 4h")}">${L("Vor-/Nachbörse", "Extended hours")}</button>`;
 }
 $("tfs").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tf]");

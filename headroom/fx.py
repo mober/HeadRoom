@@ -23,7 +23,7 @@ class FxSeries:
         if self.identity:
             self.times, self.rates = [], []
             return
-        data = chart(f"{base}{dst}=X", tf)
+        data = chart(f"{base}{dst}=X", "1h" if tf == "4h" else tf)  # Stundenkurse sind genauer
         self.times = [k[0] for k in data["candles"]]
         self.rates = [k[4] for k in data["candles"]]
         self.now = data.get("price") or (self.rates[-1] if self.rates else None)

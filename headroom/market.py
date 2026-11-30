@@ -22,11 +22,13 @@ INTERVALS = {
     "5m": ("5m", "1mo"),
     "15m": ("15m", "60d"),
     "1h": ("60m", "2y"),
+    "4h": ("60m", "2y"),  # Yahoo kennt kein 4h: aus Stundenkerzen zusammengesetzt (aggregate_hours)
     "1d": ("1d", "max"),
     "1wk": ("1wk", "max"),
     "1mo": ("1mo", "max"),
 }
-CHART_TTL = {"5m": 30, "15m": 60, "1h": 60, "1d": 120, "1wk": 600, "1mo": 600}
+CHART_TTL = {"5m": 30, "15m": 60, "1h": 60, "4h": 60, "1d": 120, "1wk": 600, "1mo": 600}
+INTRADAY = ("5m", "15m", "1h", "4h")
 LIVE_TTL = 4  # Sekunden; der Browser fragt alle 5 s nach dem Kurs des geöffneten Titels
 
 # Gruppen der Favoritenliste: Assetklasse → Untergruppe (bei Aktien der Sektor).
@@ -263,8 +265,10 @@ def search(q):
 
 def chart(symbol, tf, ext=False):
     """Kerzen; ext=True nimmt bei Intraday den vor- und nachbörslichen Handel mit."""
+    ext = ext and tf in INTRADAY
+    if tf == "4h":
+        return cached(("chart", symbol, tf, ext), CHART_TTL[tf], lambda: aggregate_hours(chart(symbol, "1h", ext), 4))
     interval, rng = INTERVALS[tf]
-    ext = ext and tf in ("5m", "15m", "1h")
 
     def fetch():
         params = {"interval": interval, "includePrePost": "true" if ext else "false", "events": "div,splits"}
@@ -317,12 +321,37 @@ def chart(symbol, tf, ext=False):
             "volume": meta.get("regularMarketVolume"),
             "changePct": meta.get("regularMarketChangePercent"),
             "interval": tf,
-            "intraday": tf in ("5m", "15m", "1h"),
+            "intraday": tf in INTRADAY,
             "candles": candles,
             "fetched_at": time.time(),
         }
 
     return cached(("chart", symbol, tf, ext), CHART_TTL[tf], fetch)
+
+
+def aggregate_hours(data, hours):
+    """Fasst Stundenkerzen zu Kerzen über `hours` Stunden zusammen.
+
+    Die Blöcke beginnen mit der ersten Kerze jedes Börsentags (Ortszeit laut gmtoffset): Crypto also 00, 04, 08 … UTC,
+    US-Aktien 9:30 und 13:30 – wie bei TradingView. Eine Kerze gilt als außerbörslich (7. Feld = 1), wenn keine
+    ihrer Stundenkerzen in die reguläre Handelszeit fällt.
+    """
+    step, gmt = hours * 3600, data.get("gmtoffset") or 0
+    out, day, anchor = [], None, 0
+    for k in data["candles"]:
+        t = k[0]
+        if (t + gmt) // 86400 != day:
+            day, anchor = (t + gmt) // 86400, t
+        start = anchor + (t - anchor) // step * step
+        regular = len(k) < 7 or not k[6]
+        if out and out[-1][0] == start:
+            c = out[-1]
+            c[2], c[3], c[4], c[5] = max(c[2], k[2]), min(c[3], k[3]), k[4], c[5] + k[5]
+            if regular and len(c) > 6:
+                del c[6:]
+        else:
+            out.append([start, *k[1:6]] + ([] if regular else [1]))
+    return {**data, "interval": f"{hours}h", "candles": out, "fetched_at": time.time()}
 
 
 def mark_extended(candles, meta):

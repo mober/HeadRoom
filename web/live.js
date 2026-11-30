@@ -2,7 +2,7 @@
 // Live-Kurs: Alle 5 s den Kurs des geöffneten Titels holen – Kopf, Listenzeile und laufende Kerze ziehen nach.
 // Beginnt eine neue Kerze, wird der Chart neu geladen (höchstens alle 30 s).
 
-const TF_SEC = { "5m": 300, "15m": 900, "1h": 3600 };
+const TF_SEC = { "5m": 300, "15m": 900, "1h": 3600, "4h": 14400 };
 // Takt je Marktstatus: offen 5 s, Vor-/Nachbörse 15 s, geschlossen 5 Min. (spart Anfragen an Yahoo)
 const LIVE_EVERY = { open: 5_000, pre: 15_000, post: 15_000, closed: 300_000 };
 let liveBusy = false, lastNewCandleReload = 0, liveTimer = null;

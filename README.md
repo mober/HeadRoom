@@ -5,7 +5,8 @@ Eigene Watchlist für Aktien, Rohstoffe, Indizes, ETFs und Crypto – Titel such
 
 - **Keine API-Keys, keine Abhängigkeiten:** nur Python 3.9+ (Standardbibliothek). Kurse von Yahoo Finance.
 - Chart: TradingView Lightweight Charts 4.2.0 (lokal in `web/vendor/`, unverändert aus dem npm-Paket, Apache-2.0), Kerzen/Linie/Fläche, Volumen, MA20/50/200, Bollinger Bänder 20/2 (`bollinger()` in indicators.js),
-  Zeitrahmen 5 Min bis 1 Monat, ganze Historie bei Tag/Woche/Monat.
+  Zeitrahmen 5 Min, 15 Min, 1 Std, 4 Std (aus Stundenkerzen zusammengesetzt, `aggregate_hours()`), Tag, Woche, Monat;
+  ganze Historie bei Tag/Woche/Monat.
 
 ## Starten
 
@@ -25,7 +26,7 @@ Zeitraum-Knöpfe unter dem Chart (1T, 5T, 1M, 6M, YTD, 1J, 5J, Max) wählen Kerz
 
 Chart wie bei TradingView: Mausrad zoomt, Ziehen verschiebt, Ziehen an den Achsen staucht/streckt,
 Doppelklick auf eine Achse setzt sie zurück. Knöpfe oben rechts: Auto, Log, Ansicht zurücksetzen, Vollbild.
-Schalter **Vor-/Nachbörse** (nur 5 Min, 15 Min, 1 Std): zeigt den außerbörslichen Handel als blasse Kerzen;
+Schalter **Vor-/Nachbörse** (nur 5 Min bis 4 Std): zeigt den außerbörslichen Handel als blasse Kerzen;
 welche Kerzen außerhalb liegen, markiert der Server anhand der Handelszeiten je Tag von Yahoo (7. Feld der Kerze = 1).
 
 **Sprachen Deutsch/Englisch** (`web/i18n.js`, als erstes Skript): ohne Wahl die Systemsprache (Deutsch, sonst
@@ -41,8 +42,10 @@ mit Stunden-Wechselkursen, damit Liste, Kopf und Chart übereinstimmen), Chart-A
 Durchschnitte mit eigener Periode und SMA/EMA, Export/Import (Favoriten, Zeichnungen, Einstellungen als JSON),
 Tastenkürzel.
 
-**Zeichenwerkzeuge** (Leiste links im Chart): Trendlinie, Strahl, horizontale und vertikale Linie, Rechteck,
-Fibonacci-Retracement, Messen (Preis-/Zeitspanne), Text. Zeichnen per Klick – Klick oder Ziehen. Anklicken wählt aus
+**Zeichenwerkzeuge** (Leiste links im Chart): Trendlinie, Strahl, paralleler Kanal, horizontale und vertikale Linie,
+Rechteck, Fibonacci-Retracement, Messen (Preis-/Zeitspanne), Long/Short-Position, Text. Zeichnen per Klick – Klick oder Ziehen;
+Kanal: dritter Klick setzt die Breite; Position: Einstieg, Ziel, Stop klicken (Long/Short ergibt sich aus der Lage des
+Ziels, angezeigt werden Ziel/Stop in % und das Chance-Risiko-Verhältnis). Anklicken wählt aus
 (Farbe, Löschen), Ziehen verschiebt, Griffe ändern einzelne Punkte. Magnet rastet an Eröffnung/Hoch/Tief/Schluss ein.
 Zeichnungen gelten je Titel für alle Zeitrahmen und liegen in `data/drawings.json`.
 
