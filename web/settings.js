@@ -36,7 +36,7 @@ function renderDrawer() {
     `<label><input type="checkbox" data-defind="${k}"${def.inds.includes(k) ? " checked" : ""}> ${esc(l)}</label>`).join("");
   const sysName = systemLang() === "de" ? "Deutsch" : "English";
 
-  $("drawerBody").innerHTML = accountSectionsHtml() + `
+  $("drawerBody").innerHTML = accountSectionsHtml() + alertsSectionHtml() + `
     <section class="set-sec">
       <h3>${L("Sprache", "Language")}</h3>
       <div class="set-row"><span>${L("Sprache", "Language")}</span>${segBtns("lang", [["system", L("System", "System")], ["de", "Deutsch"], ["en", "English"]], langPref())}</div>
@@ -120,6 +120,7 @@ function renderDrawer() {
     </section>`;
   showYahooStatus(); // nach jedem Neuaufbau wieder füllen
   loadUsers();       // Benutzerliste (nur Admin)
+  renderAlertSection(true); // Kursalarme und Telegram-Status (alerts.js)
 }
 
 async function showYahooStatus() {

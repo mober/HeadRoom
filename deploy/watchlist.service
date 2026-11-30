@@ -12,6 +12,10 @@ ExecStart=/usr/bin/python3 server.py --no-browser --port 8001
 Restart=always
 RestartSec=5
 Environment=PYTHONUNBUFFERED=1
+# Link in Telegram-Nachrichten; Bot-Token (TELEGRAM_BOT_TOKEN=…) in /etc/watchlist/telegram.env, nicht im Repo.
+# Fehlt die Datei, läuft alles ohne Telegram (Alarme nur in der App).
+Environment=HEADROOM_URL=https://maxheadroom23.org/headroom/
+EnvironmentFile=-/etc/watchlist/telegram.env
 
 # Favoriten und Zeichnungen liegen in /var/lib/watchlist (systemd legt es an und übergibt STATE_DIRECTORY);
 # deploy.sh überträgt nur den Code und lässt die Daten in Ruhe

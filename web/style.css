@@ -208,6 +208,21 @@ h1, h2 { margin: 0; }
 }
 .star.on { color: var(--star); }
 .star:hover { color: var(--star); }
+.bell { position: relative; display: inline-flex; align-items: center; }
+.bell.on { color: #f5a623; }
+.bell[data-n]:not([data-n=""])::after { content: attr(data-n); position: absolute; top: -3px; right: -4px; min-width: 14px; height: 14px; padding: 0 3px;
+  border-radius: 7px; background: #f5a623; color: #111; font: 700 9px/14px system-ui, sans-serif; text-align: center; }
+.alert-form { min-width: 260px; }
+.alert-form .alert-dir { color: var(--text); font-weight: 600; }
+.menu .alert-row .btn { display: inline-block; width: auto; flex: none; }
+.alert-form p { margin: 0; }
+.alert-row { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 13px; }
+.alert-row + .alert-row { border-top: 1px solid var(--line); }
+.alert-row .alert-what { flex: 1; min-width: 0; cursor: pointer; }
+.alert-row.done .alert-what b { color: var(--muted); }
+.alert-row .hit { color: #f5a623; }
+.alert-list { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.alert-list .alert-row { padding: 8px 10px; }
 
 /* ---------- Aufbau ---------- */
 .layout { flex: 1; display: flex; min-height: 0; }

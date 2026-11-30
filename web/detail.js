@@ -182,6 +182,7 @@ function openSymbol(item, fromHash) {
   updateLegend();
   renderHead();
   syncStars();
+  if (typeof renderAlertBell === "function") renderAlertBell();
   loadChart();
   loadDaily(item.symbol);
   scheduleLive(800); // erster Live-Kurs gleich, danach im Takt des Marktstatus

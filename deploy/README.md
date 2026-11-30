@@ -31,6 +31,23 @@ Passwort vergessen (einziger Admin): auf dem Server `/var/lib/watchlist/users.js
 
 Das Snippet `/etc/caddy/watchlist-auth.caddy` (Basic Auth) wird nicht mehr benutzt.
 
+## Telegram (Kursalarme)
+
+1. In Telegram mit **@BotFather** sprechen: `/newbot`, Namen und Benutzernamen (endet auf `bot`) wählen → Token.
+2. Token auf dem Server ablegen (nur root lesbar, nicht im Repo; `read -s` zeigt es nicht an und lässt es nicht in
+   der Shell-History):
+   ```
+   install -d -m 700 /etc/watchlist
+   read -rsp "Bot-Token: " T && printf 'TELEGRAM_BOT_TOKEN=%s\n' "$T" > /etc/watchlist/telegram.env && unset T
+   chmod 600 /etc/watchlist/telegram.env && systemctl restart watchlist
+   journalctl -u watchlist -n 5    # zeigt "Telegram-Bot: @<name>"
+   ```
+3. In Headroom: ☰ → Kursalarme → „Mit Telegram verbinden“.
+
+`watchlist.service` liest die Datei per `EnvironmentFile=-…` (fehlt sie, läuft alles ohne Telegram) und setzt
+`HEADROOM_URL` für den Link in den Nachrichten. Der Bot holt Nachrichten per Long-Polling (`getUpdates`), es ist kein
+Webhook und keine offene Portfreigabe nötig.
+
 ## Caddy (von Hand in /etc/caddy/Caddyfile, nie setup.sh des Dashboards ausführen)
 
 ```

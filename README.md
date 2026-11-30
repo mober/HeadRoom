@@ -70,7 +70,7 @@ Zeichnungen gelten je Titel für alle Zeitrahmen und liegen in `data/drawings.js
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests     # Listen, Migration, Export/Import – ohne Netz, mit temporärem Datenordner
+python3 -m unittest discover -s tests     # Listen, Migration, Export/Import, Kursalarme, Telegram – ohne Netz
 ```
 
 ## Aufbau
@@ -96,6 +96,15 @@ python3 -m unittest discover -s tests     # Listen, Migration, Export/Import –
   `util.js` (Hilfen, api, Menü), `state.js` (Einstellungen, Zustand), `list.js` (Favoritenliste, Kurse), `search.js` (Suche, Tasten),
   `indicators.js` (MA, Bollinger), `chart.js` (Chart, Legende), `detail.js` (Kopf, Kacheln, openSymbol), `live.js` (Live-Kurs), `app.js` (Theme, Start); `web/osc.js` – RSI 14 und MACD 12/26/9
   als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
+
+**Kursalarme (Telegram):** Glocke 🔔 neben dem Stern → Ziel-Kurs (vorbelegt mit dem aktuellen Kurs; darüber =
+„steigt auf“, darunter = „fällt auf“) und optional eine Notiz. Auch an einer gewählten horizontalen Linie im Chart
+(🔔 in der Leiste der Zeichnung). Aktive Alarme erscheinen als gestrichelte Linie im Chart. Der Server prüft jede
+Minute (`check_alerts`, gleiche Sammelabfragen/Caches wie die Liste), ein Alarm löst einmal aus und lässt sich unter
+☰ → Kursalarme wieder scharf schalten (↻). Ausgelöste Alarme schickt der Bot per Telegram; verbunden wird unter
+☰ → Kursalarme („Mit Telegram verbinden“ → Link → in Telegram „Starten“; `/stop` im Chat trennt). Kurse der Alarme sind
+in Originalwährung (in der Euro-Ansicht wird die Linie umgerechnet). Ohne `TELEGRAM_BOT_TOKEN` laufen Alarme nur in
+der App. Daten: `data/users/<name>/alerts.json`, `telegram.json`.
 
 **Als App installieren (PWA):** `web/manifest.webmanifest`, Icons in `web/icons/`, Service Worker `web/sw.js`.
 iPhone/iPad: Safari → Teilen → „Zum Home-Bildschirm“; Android/Chrome/Edge: Menü → „App installieren“.

@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import http.cookies
 import json
+import math
 import os
 import re
 import secrets
@@ -1205,6 +1206,291 @@ def import_all(body, user):
             "drawings": sum(len(v) for v in clean_draws.values()), "prefs": prefs is not None}
 
 
+# ---------------------------------------------------------------- Kursalarme & Telegram
+# alerts.json je Benutzer: [{id, symbol, name, price, dir: "above"|"below", note, active, created, triggered, hit}]
+# Kurs in Originalwährung des Titels. Ein Hintergrund-Thread prüft jede Minute alle aktiven Alarme (gleiche
+# Sammelabfragen und Caches wie die Liste) und meldet ausgelöste per Telegram. Jeder Alarm löst einmal aus und lässt
+# sich danach wieder scharf schalten.
+# telegram.json je Benutzer: {chatId, chatName, linked}. Verbinden: Die App holt einen Einmal-Code, der Link
+# t.me/<bot>?start=<code> öffnet Telegram, der Bot bekommt "/start <code>" (Long-Polling, kein Webhook nötig).
+# Bot-Token nur aus der Umgebung (TELEGRAM_BOT_TOKEN, auf dem Server /etc/watchlist/telegram.env) – nie im Repo.
+
+ALERT_MAX = 100             # Alarme je Benutzer
+ALERT_EVERY = int(os.environ.get("HEADROOM_ALERT_EVERY") or 60)  # Sekunden zwischen zwei Prüfungen
+TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TG_API = os.environ.get("TELEGRAM_API", "https://api.telegram.org").rstrip("/")  # für Tests umstellbar
+APP_URL = os.environ.get("HEADROOM_URL", "").strip()  # Link in Nachrichten, z. B. https://maxheadroom23.org/headroom/
+TG_LINK_TTL = 900           # Sekunden, die ein Verbindungs-Code gilt
+alert_lock = threading.Lock()
+tg_lock = threading.Lock()
+tg_codes = {}               # Code → (Benutzer, gültig bis)
+tg_bot = {"username": None}
+
+
+def load_alerts(user):
+    data = read_json(os.path.join(user_dir(user), "alerts.json"), [])
+    return data if isinstance(data, list) else []
+
+
+def save_alerts(user, alerts):
+    write_json(os.path.join(user_dir(user), "alerts.json"), alerts)
+
+
+def quote_list(symbols):
+    """Kurse in Originalwährung als Liste – gleiche Sammelabfragen und Caches wie die Liste."""
+    return quotes(symbols)["quotes"]
+
+
+def current_price(symbol):
+    """Aktueller Kurs in Originalwährung oder None."""
+    try:
+        q = quote_list([symbol])[0]
+    except (UpstreamError, IndexError):
+        return None
+    p = q.get("price")
+    return p if isinstance(p, (int, float)) and math.isfinite(p) else None
+
+
+def alerts_action(body, user, price_of=current_price):
+    action = body.get("action")
+    with alert_lock:
+        alerts = load_alerts(user)
+        if action == "add":
+            symbol = clean_text(body.get("symbol"), 30)
+            if not SYMBOL_RE.match(symbol):
+                raise ValueError("Ungültiges Symbol")
+            try:
+                target = float(body.get("price"))
+            except (TypeError, ValueError):
+                raise ValueError("Kurs fehlt")
+            if not math.isfinite(target) or target <= 0:
+                raise ValueError("Kurs muss größer als 0 sein")
+            if len(alerts) >= ALERT_MAX:
+                raise ValueError(f"Höchstens {ALERT_MAX} Alarme")
+            now_p = price_of(symbol)
+            # Richtung aus dem aktuellen Kurs: darüber → "steigt auf", darunter → "fällt auf"
+            d = body.get("dir")
+            if d not in ("above", "below"):
+                if now_p is None:
+                    raise ValueError("Aktueller Kurs unbekannt – bitte Richtung angeben")
+                d = "above" if target >= now_p else "below"
+            alerts.append({
+                "id": new_list_id({a["id"] for a in alerts}), "symbol": symbol,
+                "name": clean_text(body.get("name")) or symbol, "price": target, "dir": d,
+                "currency": clean_text(body.get("currency"), 5).upper(),
+                "note": clean_text(body.get("note"), 120), "active": True,
+                "created": int(time.time()), "triggered": None, "hit": None,
+            })
+        elif action in ("remove", "rearm"):
+            a = next((x for x in alerts if x["id"] == body.get("id")), None)
+            if a is None:
+                raise ValueError("Alarm nicht gefunden")
+            if action == "remove":
+                alerts.remove(a)
+            else:
+                now_p = price_of(a["symbol"])
+                if now_p is not None:  # Richtung neu bestimmen, sonst löste er sofort wieder aus
+                    a["dir"] = "above" if a["price"] >= now_p else "below"
+                a.update(active=True, triggered=None, hit=None)
+        else:
+            raise ValueError("Unbekannte Aktion")
+        save_alerts(user, alerts)
+        return {"alerts": alerts}
+
+
+def fmt_price(v, lang="de"):
+    a = abs(v)
+    d = 2 if a >= 1 else 4 if a >= 0.01 else 6
+    s = f"{v:,.{d}f}"
+    return s.translate(str.maketrans(",.", ".,")) if lang == "de" else s
+
+
+def alert_message(a, price, change, lang="de"):
+    de = lang != "en"
+    cur = f" {a['currency']}" if a.get("currency") else ""
+    up = a["dir"] == "above"
+    head = (f"🔔 {a['name']} ({a['symbol']}) ist auf {fmt_price(a['price'], lang)}{cur} {'gestiegen' if up else 'gefallen'}" if de else
+            f"🔔 {a['name']} ({a['symbol']}) {'rose to' if up else 'fell to'} {fmt_price(a['price'], lang)}{cur}")
+    now = (f"Aktuell {fmt_price(price, lang)}{cur}" if de else f"Now {fmt_price(price, lang)}{cur}")
+    if isinstance(change, (int, float)) and math.isfinite(change):
+        pct = f"{change:+.2f} %".replace(".", ",") if de else f"{change:+.2f}%"
+        now += f" · {'heute' if de else 'today'} {pct}"
+    lines = [head, now]
+    if a.get("note"):
+        lines.append(("Notiz: " if de else "Note: ") + a["note"])
+    if APP_URL:
+        lines.append(APP_URL + "#s=" + urllib.parse.quote(a["symbol"], safe=""))
+    return "\n".join(lines)
+
+
+def check_alerts(fetch_quotes=quote_list, send=None):
+    """Eine Prüfrunde über alle Benutzer. Gibt die Zahl ausgelöster Alarme zurück."""
+    send = send or tg_notify
+    users_dir = os.path.join(DATA, "users")
+    names = [n for n in (os.listdir(users_dir) if os.path.isdir(users_dir) else []) if USER_RE.match(n)]
+    active = {n: [a for a in load_alerts(n) if a.get("active")] for n in names}
+    symbols = sorted({a["symbol"] for lst in active.values() for a in lst})
+    if not symbols:
+        return 0
+    got = {}
+    for i in range(0, len(symbols), 100):
+        try:
+            for q in fetch_quotes(symbols[i:i + 100]):
+                if isinstance(q.get("price"), (int, float)) and math.isfinite(q["price"]):
+                    got[q["symbol"]] = q
+        except UpstreamError:
+            pass
+    fired = 0
+    for n, lst in active.items():
+        hits = []
+        for a in lst:
+            q = got.get(a["symbol"])
+            if q and (q["price"] >= a["price"] if a["dir"] == "above" else q["price"] <= a["price"]):
+                hits.append((a["id"], q))
+        if not hits:
+            continue
+        with alert_lock:  # neu laden: der Benutzer kann inzwischen etwas geändert haben
+            alerts = load_alerts(n)
+            ids = dict(hits)
+            done = []
+            for a in alerts:
+                if a["id"] in ids and a.get("active"):
+                    q = ids[a["id"]]
+                    a.update(active=False, triggered=int(time.time()), hit=q["price"])
+                    done.append((a, q))
+            save_alerts(n, alerts)
+        lang = "en" if load_prefs(n).get("lang") == "en" else "de"
+        for a, q in done:
+            fired += 1
+            try:
+                send(n, alert_message(a, q["price"], q.get("changePct"), lang))
+            except Exception as e:  # Telegram-Fehler dürfen die Prüfung nicht stoppen
+                print(f"Telegram-Nachricht fehlgeschlagen ({e.__class__.__name__})", flush=True)
+    return fired
+
+
+def alert_loop():
+    while True:
+        time.sleep(ALERT_EVERY)
+        try:
+            check_alerts()
+        except Exception as e:
+            print(f"Alarm-Prüfung fehlgeschlagen: {e.__class__.__name__}: {e}", flush=True)
+
+
+def tg_call(method, params=None, timeout=15):
+    if not TG_TOKEN:
+        raise RuntimeError("Telegram ist nicht eingerichtet")
+    req = urllib.request.Request(f"{TG_API}/bot{TG_TOKEN}/{method}", data=json.dumps(params or {}).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    if not data.get("ok"):
+        raise RuntimeError(data.get("description") or "Telegram-Fehler")
+    return data.get("result")
+
+
+def load_tg(user):
+    data = read_json(os.path.join(user_dir(user), "telegram.json"), {})
+    return data if isinstance(data, dict) else {}
+
+
+def tg_notify(user, text):
+    """Nachricht an den verbundenen Telegram-Chat des Benutzers (ohne Verbindung: nichts tun)."""
+    chat = load_tg(user).get("chatId")
+    if chat and TG_TOKEN:
+        tg_call("sendMessage", {"chat_id": chat, "text": text, "disable_web_page_preview": True})
+
+
+def tg_bot_name():
+    if TG_TOKEN and not tg_bot["username"]:
+        try:
+            tg_bot["username"] = tg_call("getMe").get("username")
+        except Exception as e:
+            print(f"Telegram getMe fehlgeschlagen ({e.__class__.__name__})", flush=True)
+    return tg_bot["username"]
+
+
+def telegram_status(user):
+    tg = load_tg(user)
+    return {"configured": bool(TG_TOKEN), "bot": tg_bot_name(), "linked": bool(tg.get("chatId")), "chatName": tg.get("chatName", "")}
+
+
+def telegram_action(body, user):
+    action = body.get("action")
+    if action == "link":
+        bot = tg_bot_name()
+        if not bot:
+            raise ValueError("Telegram ist auf dem Server nicht eingerichtet")
+        code = secrets.token_urlsafe(12)
+        with tg_lock:
+            now = time.time()
+            for c in [c for c, (_, exp) in tg_codes.items() if exp < now]:
+                del tg_codes[c]
+            tg_codes[code] = (user, now + TG_LINK_TTL)
+        return {**telegram_status(user), "url": f"https://t.me/{bot}?start={code}", "expires": int(now + TG_LINK_TTL)}
+    if action == "unlink":
+        write_json(os.path.join(user_dir(user), "telegram.json"), {})
+        return telegram_status(user)
+    if action == "test":
+        if not load_tg(user).get("chatId"):
+            raise ValueError("Noch nicht mit Telegram verbunden")
+        try:
+            tg_notify(user, "✅ Testnachricht von Headroom – Kursalarme kommen hier an.")
+        except Exception as e:
+            raise ValueError(f"Telegram: {e}")
+        return telegram_status(user)
+    raise ValueError("Unbekannte Aktion")
+
+
+def tg_handle(msg):
+    """Eine eingehende Nachricht an den Bot: /start <code> verbindet, /stop trennt."""
+    chat = (msg.get("chat") or {}).get("id")
+    text = (msg.get("text") or "").strip()
+    if not chat or not text.startswith("/"):
+        return
+    cmd, _, arg = text.partition(" ")
+    cmd = cmd.split("@")[0]
+    if cmd == "/start" and arg:
+        with tg_lock:
+            user, exp = tg_codes.pop(arg.strip(), (None, 0))
+        if user and exp >= time.time() and user in load_users()["users"]:
+            frm = msg.get("from") or {}
+            name = frm.get("username") and "@" + frm["username"] or frm.get("first_name") or ""
+            write_json(os.path.join(user_dir(user), "telegram.json"), {"chatId": chat, "chatName": name, "linked": int(time.time())})
+            tg_call("sendMessage", {"chat_id": chat, "text": f"✅ Verbunden mit dem Headroom-Konto „{user}“. Kursalarme kommen ab jetzt hier an. Trennen: /stop"})
+        else:
+            tg_call("sendMessage", {"chat_id": chat, "text": "Der Link ist abgelaufen oder ungültig. Bitte in Headroom unter Einstellungen → Kursalarme neu verbinden."})
+    elif cmd == "/stop":
+        users_dir = os.path.join(DATA, "users")
+        for n in os.listdir(users_dir) if os.path.isdir(users_dir) else []:
+            if USER_RE.match(n) and load_tg(n).get("chatId") == chat:
+                write_json(os.path.join(user_dir(n), "telegram.json"), {})
+        tg_call("sendMessage", {"chat_id": chat, "text": "Getrennt – dieser Chat bekommt keine Kursalarme mehr."})
+    else:
+        tg_call("sendMessage", {"chat_id": chat, "text": "Hallo! Ich melde Kursalarme aus Headroom. Verbinden: in Headroom unter Einstellungen → Kursalarme auf „Mit Telegram verbinden“ tippen."})
+
+
+def tg_poll_loop():
+    offset = None
+    while True:
+        try:
+            params = {"timeout": 50, "allowed_updates": ["message"]}
+            if offset is not None:
+                params["offset"] = offset
+            updates = tg_call("getUpdates", params, timeout=60)
+            for u in updates:
+                offset = u["update_id"] + 1
+                if u.get("message"):
+                    try:
+                        tg_handle(u["message"])
+                    except Exception as e:
+                        print(f"Telegram-Nachricht nicht verarbeitet ({e.__class__.__name__})", flush=True)
+        except Exception as e:
+            print(f"Telegram getUpdates fehlgeschlagen ({e.__class__.__name__}) – neuer Versuch in 30 s", flush=True)
+            time.sleep(30)
+
+
 # ---------------------------------------------------------------- HTTP
 
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -1308,6 +1594,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"symbol": sym, "drawings": load_drawings(user).get(sym, [])})
             if url.path == "/api/me/prefs":
                 return self.send_json({"prefs": load_prefs(user)})
+            if url.path == "/api/alerts":
+                return self.send_json({"alerts": load_alerts(user)})
+            if url.path == "/api/telegram":
+                return self.send_json(telegram_status(user))
             if url.path == "/api/users":
                 if me_payload(user)["role"] != "admin":
                     return self.send_json({"error": "Nur für Admins"}, 403)
@@ -1354,6 +1644,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(save_drawings(user, sym, body.get("drawings")))
             if url.path == "/api/favorites":
                 return self.send_json(favorites_action(body, user))
+            if url.path == "/api/alerts":
+                return self.send_json(alerts_action(body, user))
+            if url.path == "/api/telegram":
+                return self.send_json(telegram_action(body, user))
             return self.send_json({"error": "Nicht gefunden"}, 404)
         except PermissionError as e:
             return self.send_json({"error": str(e)}, 403 if url.path != "/api/login" else 401)
@@ -1383,6 +1677,12 @@ def main():
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
     load_users()  # legt beim ersten Start admin:admin an
+    threading.Thread(target=alert_loop, name="alerts", daemon=True).start()
+    if TG_TOKEN:
+        threading.Thread(target=tg_poll_loop, name="telegram", daemon=True).start()
+        print(f"Telegram-Bot: @{tg_bot_name() or '?'}", flush=True)
+    else:
+        print("Telegram nicht eingerichtet (TELEGRAM_BOT_TOKEN fehlt) – Alarme werden nur in der App angezeigt", flush=True)
     srv = ThreadingHTTPServer((args.host, args.port), Handler)
     url = f"http://localhost:{args.port}"
     print(f"Headroom läuft auf {url}  (Beenden mit Strg+C)")

@@ -206,6 +206,7 @@ function buildSeries() {
     bbSeries = [up, mid, lo];
   }
   if (typeof buildOsc === "function") buildOsc(); // RSI/MACD-Fenster (osc.js)
+  if (typeof drawAlertLines === "function") drawAlertLines(); // Kursalarme als Linien (alerts.js)
   updateLegend();
 }
 

@@ -290,6 +290,7 @@ function renderProps() {
   el.hidden = false;
   el.innerHTML = DRAW_COLORS.map((c) => `<button type="button" class="sw${c === d.color ? " on" : ""}" data-color="${c}" style="background:${c}" aria-label="${L("Farbe", "Color")} ${c}"></button>`).join("") +
     (d.type === "text" ? `<button type="button" data-act="edit" title="${L("Text bearbeiten", "Edit text")}">✎</button>` : "") +
+    (d.type === "hline" ? `<button type="button" data-act="alert" title="${L("Kursalarm an dieser Linie", "Price alert at this line")}" aria-label="${L("Kursalarm an dieser Linie", "Price alert at this line")}">🔔</button>` : "") +
     `<button type="button" data-act="clone" title="${L("Klonen (⌘D / Strg+D, oder ⌥/Alt + Ziehen)", "Clone (⌘D / Ctrl+D, or ⌥/Alt + drag)")}" aria-label="${L("Zeichnung klonen", "Clone drawing")}">${ICON('<rect x="6" y="6" width="9" height="9" rx="1.5"/><path d="M12 6V4.5A1.5 1.5 0 0 0 10.5 3h-6A1.5 1.5 0 0 0 3 4.5v6A1.5 1.5 0 0 0 4.5 12H6"/>')}</button>` +
     `<button type="button" data-act="del" title="${L("Löschen (Entf)", "Delete (Del)")}" aria-label="${L("Zeichnung löschen", "Delete drawing")}">${ICON('<path d="M3.5 5h11M7 5V3h4v2M5 5l.8 10h6.4L13 5"/>')}</button>`;
 }
@@ -339,6 +340,7 @@ $("drawProps").addEventListener("click", (e) => {
   if (act === "del") removeSelected();
   if (act === "clone") cloneDrawing(d, true);
   if (act === "edit") editText(d);
+  if (act === "alert") { e.stopPropagation(); openAlertForm(e.target.closest("[data-act]"), d.points[0].p); } // alerts.js
 });
 
 function removeSelected() {
