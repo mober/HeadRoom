@@ -680,22 +680,47 @@ def default_items():
 
 # ---------------------------------------------------------------- Dateien
 
-def read_json(path, default):
+class CorruptFile(Exception):
+    """Eine Datendatei ist kein gültiges JSON. Bewusst kein ValueError, damit sie nicht als 400 durchrutscht."""
+
+
+def read_json(path, default, reset=False):
+    """Fehlende Datei → default. Kaputte Datei → CorruptFile; die Datei bleibt unangetastet, damit sie niemand
+    mit dem Standardwert überschreibt (früher: still default → beim nächsten Speichern waren die Daten weg).
+    reset=True nur für entbehrliche Daten (Sessions): kaputte Datei als <name>.corrupt-<zeit> beiseitelegen, default."""
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except (FileNotFoundError, ValueError):
+    except FileNotFoundError:
         return default
+    except ValueError as e:  # auch UnicodeDecodeError
+        if reset:
+            aside = f"{path}.corrupt-{int(time.time())}"
+            os.replace(path, aside)
+            print(f"Beschädigte Datei {path} beiseitegelegt als {aside} ({e})", flush=True)
+            return default
+        print(f"Beschädigte Datei {path}: {e} – bitte prüfen oder aus der Sicherung holen", flush=True)
+        raise CorruptFile(f"Datei beschädigt: {os.path.basename(path)}") from None
 
 
 def write_json(path, data):
-    """Atomar schreiben (erst Temp-Datei, dann umbenennen), damit nie eine halbe Datei entsteht."""
+    """Atomar schreiben (Temp-Datei, fsync, umbenennen), damit auch nach Absturz/Stromausfall nie eine halbe
+    oder leere Datei entsteht."""
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def clean_text(v, limit=80):
@@ -738,7 +763,10 @@ def hash_pw(pw, salt=None, iterations=PBKDF2_ITER):
 def load_users():
     """Benutzerliste; fehlt sie, wird der Start-Admin admin:admin angelegt (muss Passwort ändern)."""
     users = read_json(USERS_FILE, None)
-    if not isinstance(users, dict) or not isinstance(users.get("users"), dict):
+    if users is not None and not (isinstance(users, dict) and isinstance(users.get("users"), dict)):
+        # Nie admin:admin über eine vorhandene (falsch aufgebaute) Benutzerliste legen
+        raise CorruptFile(f"Datei beschädigt: {os.path.basename(USERS_FILE)}")
+    if users is None:
         salt, h = hash_pw("admin")
         users = {"users": {"admin": {"salt": salt, "hash": h, "iter": PBKDF2_ITER, "role": "admin",
                                      "created": int(time.time()), "mustChange": True}}}
@@ -766,7 +794,7 @@ def token_key(token):
 def new_session(user):
     token = secrets.token_urlsafe(32)
     with auth_lock:
-        sessions = read_json(SESSIONS_FILE, {})
+        sessions = read_json(SESSIONS_FILE, {}, reset=True)
         now = time.time()
         sessions = {k: v for k, v in sessions.items() if v.get("exp", 0) > now}  # abgelaufene aufräumen
         sessions[token_key(token)] = {"user": user, "exp": now + SESSION_DAYS * 86400, "created": int(now)}
@@ -778,7 +806,7 @@ def session_user(token):
     if not token:
         return None
     with auth_lock:
-        s = read_json(SESSIONS_FILE, {}).get(token_key(token))
+        s = read_json(SESSIONS_FILE, {}, reset=True).get(token_key(token))
         if not s or s.get("exp", 0) < time.time():
             return None
         return s["user"] if s["user"] in load_users()["users"] else None
@@ -787,7 +815,7 @@ def session_user(token):
 def end_sessions(token=None, user=None, keep=None):
     """Eine Session (token) oder alle eines Benutzers beenden (außer keep)."""
     with auth_lock:
-        sessions = read_json(SESSIONS_FILE, {})
+        sessions = read_json(SESSIONS_FILE, {}, reset=True)
         keep_key = token_key(keep) if keep else None
         if token:
             sessions.pop(token_key(token), None)
@@ -1514,7 +1542,12 @@ def check_alerts(fetch_quotes=quote_list, send=None, axis_of=bar_axis):
     send = send or tg_notify
     users_dir = os.path.join(DATA, "users")
     names = [n for n in (os.listdir(users_dir) if os.path.isdir(users_dir) else []) if USER_RE.match(n)]
-    active = {n: [a for a in load_alerts(n) if a.get("active")] for n in names}
+    active = {}
+    for n in names:
+        try:
+            active[n] = [a for a in load_alerts(n) if a.get("active")]
+        except CorruptFile:
+            pass  # schon geloggt; die Alarme der anderen Benutzer trotzdem prüfen
     symbols = sorted({a["symbol"] for lst in active.values() for a in lst})
     if not symbols:
         return 0
@@ -1753,6 +1786,8 @@ class Handler(BaseHTTPRequestHandler):
         t0 = time.time()
         try:
             self.handle_get()
+        except CorruptFile as e:
+            self.send_json({"error": str(e)}, 500)
         finally:
             took = time.time() - t0
             path = urllib.parse.urlparse(self.path).path
@@ -1861,6 +1896,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/telegram":
                 return self.send_json(telegram_action(body, user))
             return self.send_json({"error": "Nicht gefunden"}, 404)
+        except CorruptFile as e:
+            return self.send_json({"error": str(e)}, 500)
         except PermissionError as e:
             return self.send_json({"error": str(e)}, 403 if url.path != "/api/login" else 401)
         except (ValueError, KeyError, TypeError) as e:

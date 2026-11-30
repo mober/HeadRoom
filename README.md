@@ -109,7 +109,7 @@ Token wie in Schritt 4 ablegen. Bestehende Verbindungen bleiben erhalten, weil s
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests     # Listen, Migration, Export/Import, Kursalarme, Positionen, Telegram – ohne Netz
+python3 -m unittest discover -s tests     # Listen, Migration, Export/Import, Kursalarme, Positionen, Telegram, beschädigte Datendateien – ohne Netz
 ```
 
 ## Aufbau

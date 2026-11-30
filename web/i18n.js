@@ -77,6 +77,7 @@ const SERVER_EN = [
   [/^Yahoo nicht erreichbar(.*)$/, "Yahoo not reachable$1"],
   [/^Kein Wechselkurs (.+)$/, "No exchange rate $1"],
   [/^Keine Kursdaten$/, "No price data"],
+  [/^Datei beschädigt: (.+)$/, "Data file damaged: $1"],
   [/^Titel nicht gefunden$/, "Symbol not found"],
   [/^Titel nicht in der Liste$/, "Symbol not in watchlist"],
   [/^Ziel nicht in der Liste$/, "Target not in watchlist"],
