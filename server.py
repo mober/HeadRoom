@@ -857,7 +857,8 @@ def login(username, password, ip):
         raise PermissionError(f"Zu viele Fehlversuche – bitte in {max(1, wait // 60)} Min. erneut versuchen")
     name = clean_text(username, 40).lower()
     u = load_users()["users"].get(name)
-    if not u or not verify_pw(u, str(password or "")):
+    # Unbekannter Name: trotzdem einen Hash rechnen, sonst verriete die kürzere Antwortzeit, welche Namen es gibt
+    if not verify_pw(u or {"salt": "00" * 16, "hash": "", "iter": PBKDF2_ITER}, str(password or "")) or not u:
         throttle.fail(ip)
         raise PermissionError("Benutzername oder Passwort falsch")
     throttle.ok(ip)
@@ -1759,8 +1760,14 @@ class Handler(BaseHTTPRequestHandler):
         return c[COOKIE].value if COOKIE in c else None
 
     def client_ip(self):
-        # Caddy davor setzt X-Forwarded-For; die App lauscht nur auf 127.0.0.1, der Header ist also vertrauenswürdig
-        return (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+        # X-Forwarded-For nur glauben, wenn die Anfrage vom Proxy auf demselben Rechner kommt (Caddy). Läuft die App
+        # direkt im Netz (--host 0.0.0.0), könnte sonst jeder den Header fälschen und die Login-Bremse umgehen.
+        # Letzter Eintrag: den hängt der nächstgelegene Proxy an, frühere Einträge kann der Browser vorgeben.
+        peer = self.client_address[0]
+        fwd = self.headers.get("X-Forwarded-For") or ""
+        if peer in ("127.0.0.1", "::1") and fwd.strip():
+            return fwd.split(",")[-1].strip()
+        return peer
 
     def cookie_header(self, token, max_age):
         # Ohne Path gilt das Cookie für .../api/* (Verzeichnis der Login-Anfrage) – lokal /api, online /headroom/api

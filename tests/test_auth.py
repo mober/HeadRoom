@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 os.environ.setdefault("WATCHLIST_DATA", tempfile.mkdtemp(prefix="headroom-test-auth-"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -176,6 +177,43 @@ class LoginTest(unittest.TestCase):
         self.assertGreater(t.wait("ip"), 0)
         t.fails["ip"] = type(t.fails["ip"])(x - 601 for x in t.fails["ip"])  # 10 Min. später
         self.assertEqual(t.wait("ip"), 0)
+
+
+class LoginHardeningTest(unittest.TestCase):
+    def setUp(self):
+        make_users()
+
+    def tearDown(self):
+        drop_users()
+
+    def test_unknown_user_costs_a_hash_too(self):
+        # gleiche Arbeit wie bei bekanntem Namen, damit die Antwortzeit keine Benutzernamen verrät
+        for name in (USER, "niemand"):
+            server.throttle.ok("10.7.7.7")
+            with mock.patch.object(server, "verify_pw", wraps=server.verify_pw) as v:
+                with self.assertRaises(PermissionError):
+                    server.login(name, "falsch!!", "10.7.7.7")
+            self.assertEqual(v.call_count, 1, name)
+            self.assertEqual(v.call_args.args[0].get("iter"), server.PBKDF2_ITER)
+
+    @staticmethod
+    def ip(peer, fwd=None):
+        h = server.Handler.__new__(server.Handler)  # ohne Verbindung, nur für client_ip()
+        h.client_address = (peer, 12345)
+        h.headers = {"X-Forwarded-For": fwd} if fwd is not None else {}
+        return h.client_ip()
+
+    def test_forwarded_for_only_trusted_from_local_proxy(self):
+        self.assertEqual(self.ip("127.0.0.1", "203.0.113.9"), "203.0.113.9")
+        self.assertEqual(self.ip("::1", "203.0.113.9"), "203.0.113.9")
+        self.assertEqual(self.ip("192.168.1.50", "203.0.113.9"), "192.168.1.50")  # direkt im Netz: Header ignorieren
+        self.assertEqual(self.ip("192.168.1.50"), "192.168.1.50")
+        self.assertEqual(self.ip("127.0.0.1"), "127.0.0.1")
+        self.assertEqual(self.ip("127.0.0.1", "  "), "127.0.0.1")
+
+    def test_forwarded_for_uses_entry_of_nearest_proxy(self):
+        # frühere Einträge kann der Browser selbst mitschicken, den letzten hängt der Proxy an
+        self.assertEqual(self.ip("127.0.0.1", "1.1.1.1, 203.0.113.9"), "203.0.113.9")
 
 
 class PasswordChangeTest(unittest.TestCase):
