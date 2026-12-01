@@ -4,16 +4,16 @@
 
 // ---------------------------------------------------------------- Einstellungen anwenden (aus settings.js)
 
-function reloadAll() {
-  state.quotes = {};
-  renderList();
-  refreshQuotes();
-  if (state.current) { loadChart(); loadDaily(state.current.symbol); }
-}
+// Währung umschalten: sofort aus den Zwischenspeichern zeigen (Liste, Chart, Kennzahlen), dann still aktualisieren
 function setCurrency(cur) {
+  const from = settings.cur;
   settings.cur = cur;
   saveSettings();
-  reloadAll();
+  deriveQuotes(from, cur);
+  renderList();
+  refreshQuotes();
+  if (state.current) { switchChartCurrency(); loadDaily(state.current.symbol); }
+  if (typeof loadPosFx === "function") loadPosFx();
 }
 function setMovingAverages(mas) {
   settings.mas = mas;
@@ -66,14 +66,21 @@ async function start() {
   if (sym) openSymbol(favOf(sym) || { symbol: sym, name: sym }, true);
   else if (state.favs.length && !isMobile()) openSymbol(state.favs[0]);
   refreshQuotes();
-  setInterval(refreshQuotes, 60_000);
+  setInterval(() => refreshQuotes(settings.cur, true), 60_000);
   scheduleLive(5_000);
   // Zurück im Tab: sofort aktualisieren statt bis zu 5 Min. auf den nächsten Takt zu warten
   document.addEventListener("visibilitychange", () => { if (!document.hidden) scheduleLive(500); });
   setInterval(() => {
-    if (state.current && !document.hidden) loadChart(true);
+    if (state.current && !document.hidden) loadChart(true, true);
   }, 60_000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshQuotes(); });
+}
+// Der Server liefert abgelaufene Kurse sofort und fragt Yahoo im Hintergrund – 5 s später sind sie frisch da
+// (Chart und Tageskerzen laden sich selbst nach, siehe loadChart und loadDaily)
+let freshTimer = null;
+function freshSoon() {
+  clearTimeout(freshTimer);
+  freshTimer = setTimeout(() => refreshQuotes(settings.cur, true), 5_000);
 }
 // Installierbar als App (PWA) und Oberfläche auch offline – nur über https oder localhost möglich
 if ("serviceWorker" in navigator) {

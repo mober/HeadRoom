@@ -1,6 +1,7 @@
 """HTTP-Server: statische Dateien und /api-Endpunkte."""
 
 import argparse
+import gzip
 import http.cookies
 import json
 import os
@@ -25,10 +26,11 @@ from .auth import (
     users_action,
     users_list,
 )
-from .config import WEB
+from .config import DATA, WEB
 from .drawings import load_drawings, save_drawings
 from .fx import CCY_RE, chart_in, facts_in, live_in, quotes
-from .market import INTERVALS, SLOW_REQUEST, UpstreamError, guard, search
+from . import market
+from .market import INTERVALS, SLOW_REQUEST, UpstreamError, fresh_only, guard, search
 from .storage import SYMBOL_RE, CorruptFile, clean_text
 from .telegram import (
     TG_TOKEN,
@@ -93,9 +95,16 @@ class Handler(BaseHTTPRequestHandler):
             st = guard.status()
             if st["cooldownUntil"]:
                 obj = {**obj, "cooldownUntil": st["cooldownUntil"]}  # Browser zeigt dann einen Hinweis
-        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        body = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        # Charts sind bis zu 1,5 MB groß – komprimiert ein Bruchteil davon (wichtig unterwegs am Handy)
+        zipped = len(body) > 2048 and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if zipped:
+            body = gzip.compress(body, compresslevel=5)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         for k, v in headers:
@@ -106,7 +115,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         t0 = time.time()
         try:
-            self.handle_get()
+            # fresh=1: Abfrage im Hintergrund (Takt im Browser) – lieber auf Yahoo warten als einen alten Stand liefern
+            with fresh_only("fresh=1" in urllib.parse.urlparse(self.path).query.split("&")):
+                self.handle_get()
         except CorruptFile as e:
             self.send_json({"error": str(e)}, 500)
         finally:
@@ -252,6 +263,10 @@ def main():
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
     load_users()  # legt beim ersten Start admin:admin an
+    # Yahoo-Antworten überleben Neustarts; abgelaufene gibt es sofort, aktualisiert wird im Hintergrund
+    os.makedirs(DATA, exist_ok=True)
+    market.cache.open_db(os.path.join(DATA, "cache.sqlite"))
+    market.enable_swr()
     threading.Thread(target=alert_loop, name="alerts", daemon=True).start()
     if TG_TOKEN:
         threading.Thread(target=tg_poll_loop, name="telegram", daemon=True).start()

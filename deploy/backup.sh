@@ -35,7 +35,7 @@ sys.exit(1 if bad else 0)
 today=$(date +%F)
 out="$DEST/daily/$today.tar.zst"
 tar --zstd -C "$SRC" \
-    --exclude='./sessions.json' --exclude='*.tmp' --exclude='*.corrupt-*' \
+    --exclude='./sessions.json' --exclude='./cache.sqlite*' --exclude='*.tmp' --exclude='*.corrupt-*' \
     -cf "$out.part" .
 tar --zstd -tf "$out.part" > /dev/null   # lässt sich das Archiv lesen?
 mv -f "$out.part" "$out"

@@ -69,13 +69,15 @@ Das Frontend nutzt relative Pfade (`api/...`), deshalb reicht `handle_path`.
 
 `/var/lib/watchlist/`: `users.json` (Benutzer, Passwort-Hashes), `sessions.json`, `users/<name>/` (Favoriten,
 Zeichnungen, Einstellungen je Benutzer) und `favorites.json` (Startliste für neue Benutzer). Sicherung je Benutzer
-bequem über Menü ☰ → Daten → Exportieren, oder den ganzen Ordner sichern.
+bequem über Menü ☰ → Daten → Exportieren, oder den ganzen Ordner sichern. `cache.sqlite` (+ `-wal`, `-shm`) ist nur der
+Zwischenspeicher der Yahoo-Antworten (Einträge älter als 7 Tage fliegen raus), wird nicht gesichert und darf jederzeit
+gelöscht werden.
 
 ## Sicherung
 
 `watchlist-backup.timer` sichert jede Nacht um ca. 03:15 (`backup.sh`, von `deploy.sh` eingerichtet) nach
 `/var/backups/watchlist/`: `daily/JJJJ-MM-TT.tar.zst` (letzte 30) und `monthly/JJJJ-MM.tar.zst` (letzte 12).
-Nur root kann lesen (Passwort-Hashes, Telegram-Chat-IDs). `sessions.json` wird nicht gesichert. Ist eine Datei
+Nur root kann lesen (Passwort-Hashes, Telegram-Chat-IDs). `sessions.json` und `cache.sqlite` werden nicht gesichert. Ist eine Datei
 beschädigt, bricht die Sicherung ab und löscht keine älteren Stände. Das schützt **nicht** gegen den Verlust des
 ganzen Servers – dafür die Sicherungen zusätzlich woanders hin kopieren.
 

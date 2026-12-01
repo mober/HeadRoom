@@ -5,7 +5,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .market import UpstreamError, chart, currency_of, fundamentals, live, quote, spark
+from .market import UpstreamError, chart, currency_of, fresh_only, fundamentals, live, quote, spark, wants_fresh
 
 # ---------------------------------------------------------------- Währungsumrechnung
 
@@ -145,7 +145,13 @@ def quotes(symbols, cur=""):
         except UpstreamError:
             pass  # Rückfall unten: Einzelabfragen bzw. letzte bekannte Werte
 
+    fresh = wants_fresh()  # gilt auch in den Threads des Pools (Preisalarme brauchen frische Kurse)
+
     def one(s):
+        with fresh_only(fresh):
+            return one_(s)
+
+    def one_(s):
         try:
             q = got.get(s) or quote(s, ttl=120 if is_future(s) else 60)
         except UpstreamError as e:

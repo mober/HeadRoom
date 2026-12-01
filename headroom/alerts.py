@@ -13,7 +13,7 @@ from .auth import USER_RE
 from .config import DATA
 from .drawings import clean_drawing
 from .fx import quotes
-from .market import INTERVALS, UpstreamError, cached, chart
+from .market import INTERVALS, UpstreamError, cached, chart, fresh_only
 from .storage import SYMBOL_RE, CorruptFile, clean_text, read_json, user_dir, write_json
 from .telegram import APP_URL, tg_notify
 from .userdata import load_prefs, new_list_id
@@ -46,7 +46,8 @@ def quote_list(symbols):
 def current_price(symbol):
     """Aktueller Kurs in Originalwährung oder None."""
     try:
-        q = quote_list([symbol])[0]
+        with fresh_only():  # Richtung des Alarms hängt am aktuellen Kurs – kein Stand aus dem Zwischenspeicher
+            q = quote_list([symbol])[0]
     except (UpstreamError, IndexError):
         return None
     p = q.get("price")
@@ -331,6 +332,7 @@ def alert_loop():
     while True:
         time.sleep(ALERT_EVERY)
         try:
-            check_alerts()
+            with fresh_only():  # Alarme nie mit abgelaufenen Kursen aus dem Zwischenspeicher prüfen
+                check_alerts()
         except Exception as e:
             print(f"Alarm-Prüfung fehlgeschlagen: {e.__class__.__name__}: {e}", flush=True)

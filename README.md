@@ -41,7 +41,9 @@ Anzeige übersetzt (`grp()`), ebenso deutsche Standardnamen (`dname()`) und Fehl
 Farbschema (`web/schemes.js`: 6 Presets mit Akzent und getönten Hintergründen je Hell/Dunkel, `localStorage.scheme`,
 wird im `<head>` angewendet),
 Kurse in Originalwährung oder Euro (jede Kerze mit dem Wechselkurs ihres Zeitpunkts; aktueller Kurs und Tagesänderung
-mit Stunden-Wechselkursen, damit Liste, Kopf und Chart übereinstimmen), Chart-Ansicht beim Öffnen, drei gleitende
+mit Stunden-Wechselkursen, damit Liste, Kopf und Chart übereinstimmen). Das Umschalten ist sofort da: Kurse, Charts
+und Kennzahlen liegen je Währung im Zwischenspeicher des Browsers, fehlende rechnet die App mit dem zuletzt bekannten
+Wechselkurs je Titel (`fxHint` im localStorage) vor, bis die genauen Daten nachgeladen sind. Chart-Ansicht beim Öffnen, drei gleitende
 Durchschnitte mit eigener Periode und SMA/EMA, Export/Import (Favoriten, Zeichnungen, Einstellungen als JSON),
 Tastenkürzel.
 
@@ -131,6 +133,11 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
   `config` (Pfade), `storage` (Datendateien, Eingaben bereinigen), `market` (Yahoo: Suche, Kerzen, Kurse, Cache, Schutz vor 429),
   `fx` (Währungsumrechnung, Kurse der Liste), `auth` (Benutzer, Sessions, Login-Bremse), `userdata` (Listen, Einstellungen,
   Positionen), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `api` (HTTP-Server, Endpunkte, `main()`).
+- Zwischenspeicher (`market.TTLCache`): Yahoo-Antworten im Arbeitsspeicher und in `data/cache.sqlite`, damit nach einem
+  Neustart sofort der letzte Stand da ist. Abgelaufene Einträge liefert `cached()` sofort und fragt Yahoo im Hintergrund
+  (stale-while-revalidate); der Browser lädt 5 s später mit `&fresh=1` nach, ebenso sein 60-s-Takt. `fresh=1`,
+  `fresh_only()` (Preisalarme) und der Live-Kurs warten dagegen immer auf frische Werte. Antworten ab 2 KB gehen
+  gzip-komprimiert raus. Im Browser liegen die letzten Kurse je Währung im localStorage (`quoteSnap`).
 - Endpoints `/api/search?q=`, `/api/chart?symbol=&interval=5m|15m|1h|4h|1d|1wk|1mo&ext=1`, `/api/facts?symbol=`,
   `/api/quotes?symbols=a,b` (Kurs, Tagesänderung, 1-Monats-Sparkline), `/api/live`, `GET/POST /api/favorites`
   (Listen: createList, renameList, deleteList, moveList; Titel mit `list`: add, remove, regroup, move, reorder,

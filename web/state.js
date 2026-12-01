@@ -34,12 +34,44 @@ const maLabel = (m) => (m.type === "ema" ? "EMA" : "MA") + m.n;
 
 // ---------------------------------------------------------------- Zustand
 
+// Währung ("" = Original, "EUR") → symbol → Kurs. Startet mit dem zuletzt gesehenen Stand dieses Geräts, damit die Liste
+// beim Öffnen sofort Werte zeigt; die frischen Kurse kommen gleich danach (refreshQuotes, nach 5 s noch einmal).
+const quoteCache = store.get("quoteSnap", {});
+let quoteSaveTimer = null;
+function saveQuoteSnap() {
+  clearTimeout(quoteSaveTimer);
+  quoteSaveTimer = setTimeout(() => {
+    const snap = {};
+    for (const [cur, qs] of Object.entries(quoteCache)) {
+      snap[cur] = {};
+      for (const [sym, q] of Object.entries(qs).slice(-300)) if (q && !q.error) snap[cur][sym] = { ...q, spark_t: undefined };
+    }
+    store.set("quoteSnap", snap);
+  }, 2000);
+}
+// Zuletzt bekannter Faktor Handelswährung → Euro je Titel: {symbol: [fx, Handelswährung]}. Nur für die Vorschau beim
+// Umschalten der Währung, bis die echten Kurse da sind (die rechnen jede Kerze mit ihrem eigenen Wechselkurs).
+const fxHint = store.get("fxHint", {});
+function learnFx(q) {
+  if (!q || !q.symbol || q.currency !== "EUR" || q.price == null) return;
+  const h = q.origCurrency ? [q.fx, q.origCurrency] : [1, "EUR"];
+  if (!(h[0] > 0)) return;
+  const old = fxHint[q.symbol];
+  fxHint[q.symbol] = h;
+  if (!old || old[1] !== h[1] || Math.abs(old[0] / h[0] - 1) > 0.002) saveFxHint();
+}
+let fxSaveTimer = null;
+function saveFxHint() { clearTimeout(fxSaveTimer); fxSaveTimer = setTimeout(() => store.set("fxHint", fxHint), 1000); }
+
 const state = {
   lists: [],           // alle Listen des Kontos: [{id, name, items}]
   listId: store.get("activeList", null), // aktive Liste – je Gerät, nicht mit dem Konto abgeglichen
   favs: [],            // Titel der aktiven Liste (= activeList().items)
   classOrder: [],
-  quotes: {},          // symbol → {price, changePct, spark, currency}
+  // symbol → {price, changePct, spark, currency} der angezeigten Währung; je Währung ein eigener Zwischenspeicher
+  // (quoteCache), damit das Umschalten sofort die zuletzt bekannten Kurse zeigt
+  get quotes() { return (quoteCache[settings.cur] ||= {}); },
+  set quotes(v) { quoteCache[settings.cur] = v; },
   current: null,       // {symbol, name, type, exchange, cls, sub}
   filter: store.get("filter", "Alle"),
   closed: new Set(store.get("closedGroups", [])),

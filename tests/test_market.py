@@ -6,6 +6,7 @@ import io
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -398,6 +399,61 @@ class CacheTest(unittest.TestCase):
     def test_no_value_at_all_raises(self):
         with self.assertRaises(UpstreamError):
             market.cached(("test-leer", time.time()), 60, self.fail)
+
+
+class PersistentCacheTest(unittest.TestCase):
+    """SQLite-Zwischenspeicher und stale-while-revalidate."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.dir.name, "cache.sqlite")
+
+    def tearDown(self):
+        market.SWR = False
+        self.dir.cleanup()
+
+    def test_survives_restart(self):
+        c = market.TTLCache()
+        c.open_db(self.path)
+        c.set(("chart", "AAPL", "1d", False), {"candles": [[1, 2.5]], "currency": "USD"})
+        c2 = market.TTLCache()  # „Neustart“: leerer Arbeitsspeicher, gleiche Datei
+        c2.open_db(self.path)
+        self.assertEqual(c2.stale(("chart", "AAPL", "1d", False)), {"candles": [[1, 2.5]], "currency": "USD"})
+        self.assertIsNotNone(c2.get(("chart", "AAPL", "1d", False), 60))
+
+    def test_old_rows_are_dropped(self):
+        c = market.TTLCache()
+        c.open_db(self.path)
+        c.set(("quote", "X"), {"price": 1})
+        c.db.execute("UPDATE cache SET t = t - 8 * 86400")
+        c2 = market.TTLCache()
+        c2.open_db(self.path)
+        self.assertIsNone(c2.stale(("quote", "X")))
+
+    def test_stale_while_revalidate(self):
+        market.enable_swr(workers=1)
+        key = ("test-swr", time.time())
+        market.cached(key, 60, lambda: 1)
+        done = threading.Event()
+
+        def slow():
+            done.wait(2)
+            return 2
+        self.assertEqual(market.cached(key, 0, slow), 1)  # sofort der alte Wert, Yahoo im Hintergrund
+        done.set()
+        for _ in range(100):
+            if market.cache.stale(key) == 2:
+                break
+            time.sleep(0.01)
+        self.assertEqual(market.cache.stale(key), 2)
+
+    def test_fresh_only_waits_for_yahoo(self):
+        market.enable_swr(workers=1)
+        key = ("test-fresh", time.time())
+        market.cached(key, 60, lambda: 1)
+        with market.fresh_only():
+            self.assertEqual(market.cached(key, 0, lambda: 2), 2)
+        self.assertEqual(market.cached(key, 0, lambda: 3, swr=False), 3)
 
 
 if __name__ == "__main__":

@@ -135,6 +135,7 @@ async function showYahooStatus() {
 
 function openDrawer() {
   renderDrawer();
+  if (typeof prefetchEurQuotes === "function") prefetchEurQuotes(); // Währung schnell umschaltbar (list.js)
   $("drawer").hidden = false;
   $("drawerBackdrop").hidden = false;
   $("menuBtn").setAttribute("aria-expanded", "true");

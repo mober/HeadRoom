@@ -160,11 +160,13 @@ function renderFacts(d) {
 }
 
 async function loadFacts(sym) {
-  facts = null;
+  const key = `${sym}|${settings.cur}`;
+  facts = factsCache.get(key) || null;
   try {
     const f = await api(`api/facts?symbol=${encodeURIComponent(sym)}${curQ()}`);
-    if (state.current?.symbol !== sym) return;
+    if (state.current?.symbol !== sym || `${sym}|${settings.cur}` !== key) return;
     facts = f;
+    cachePut(factsCache, key, f);
     renderStats();
   } catch (e) { /* ohne Kennzahlen weiter */ }
 }
@@ -179,14 +181,32 @@ function allTimeHigh(px) {
   return { value: best.high, date: new Date(best.time * 1000).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }) };
 }
 
-async function loadDaily(sym) {
-  daily = null;
-  loadFacts(sym);
+// Tageskerzen und Kennzahlen je Titel und Währung zwischengespeichert: beim Umschalten der Währung sofort da
+const dailyCache = new Map(), factsCache = new Map();
+function cachePut(map, key, v) {
+  map.delete(key);
+  map.set(key, v);
+  if (map.size > 12) map.delete(map.keys().next().value);
+}
+
+let dailyFreshTimer = null;
+async function loadDaily(sym, fresh = false) {
+  const key = `${sym}|${settings.cur}`;
+  if (!fresh) {
+    daily = dailyCache.get(key) || null;
+    loadFacts(sym);
+    if (daily) renderStats();
+  }
   try {
-    const d = await api(`api/chart?symbol=${encodeURIComponent(sym)}&interval=1d${curQ()}`);
-    if (state.current?.symbol !== sym) return;
+    const d = await api(`api/chart?symbol=${encodeURIComponent(sym)}&interval=1d${curQ()}${fresh ? "&fresh=1" : ""}`);
+    if (state.current?.symbol !== sym || `${sym}|${settings.cur}` !== key) return;
     daily = convert(d);
+    cachePut(dailyCache, key, daily);
     renderStats();
+    if (!fresh) { // wie beim Chart: abgelaufener Stand sofort, 5 s später frisch
+      clearTimeout(dailyFreshTimer);
+      dailyFreshTimer = setTimeout(() => { if (state.current?.symbol === sym && !document.hidden) loadDaily(sym, true); }, 5_000);
+    }
   } catch (e) {}
 }
 

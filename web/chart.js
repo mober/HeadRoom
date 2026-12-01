@@ -279,36 +279,88 @@ function showChartMsg(msg) {
   el.textContent = msg || "";
 }
 
-async function loadChart(keepRange) {
-  const sym = state.current.symbol, tf = state.tf;
+// Zuletzt geladene Charts je Titel, Zeitrahmen und Währung – zum sofortigen Hin- und Herschalten der Währung
+const chartCache = new Map(), CHART_CACHE_MAX = 12;
+const chartKey = (cur = settings.cur) => `${state.current.symbol}|${state.tf}|${state.ext ? 1 : 0}|${cur}`;
+function cacheChart(key, d) {
+  chartCache.delete(key);
+  chartCache.set(key, d);
+  if (chartCache.size > CHART_CACHE_MAX) chartCache.delete(chartCache.keys().next().value);
+}
+
+async function loadChart(keepRange, fresh = false) {
+  const sym = state.current.symbol, tf = state.tf, key = chartKey();
   const seq = ++loadSeq;
   if (!keepRange) showChartMsg(L("Lade Chart …", "Loading chart …"));
   try {
-    const d = await api(`api/chart?symbol=${encodeURIComponent(sym)}&interval=${tf}${state.ext ? "&ext=1" : ""}${curQ()}`);
+    const d = await api(`api/chart?symbol=${encodeURIComponent(sym)}&interval=${tf}${state.ext ? "&ext=1" : ""}${curQ()}${fresh ? "&fresh=1" : ""}`);
     if (seq !== loadSeq) return;
     if (!d.candles.length) { showChartMsg(L("Für diesen Zeitrahmen gibt es keine Kurse.", "No prices for this timeframe.")); return; }
-    showChartMsg("");
-    const prevLen = lastCandles.length;
-    const range = keepRange ? chart.timeScale().getVisibleLogicalRange() : null;
-    chartData = d;
-    lastCandles = convert(d);
-    if (!state.current.name || state.current.name === sym) state.current.name = d.name;
-    buildSeries();
-    if (range) {
-      const shift = lastCandles.length - prevLen; // neue Kerzen rechts → Ausschnitt mitschieben
-      chart.timeScale().setVisibleLogicalRange({ from: range.from + shift, to: range.to + shift });
-    } else {
-      chart.priceScale("right").applyOptions({ autoScale: true });
-      state.range ? applyRange(state.range) : defaultRange();
-    }
-    updateToNow();
-    syncTools();
-    renderToolbar(); // MA-Knöpfe je nach Zahl der Kerzen freigeben
-    renderHead();
+    cacheChart(key, d);
+    showChart(d, keepRange);
+    if (!fresh) freshChartSoon(key);
   } catch (e) {
     if (seq !== loadSeq) return;
     if (!keepRange) showChartMsg(L("Chart konnte nicht geladen werden: ", "Could not load chart: ") + e.message);
   }
+}
+
+// Der Server liefert einen abgelaufenen Chart sofort und fragt Yahoo im Hintergrund – 5 s später frisch nachladen
+let chartFreshTimer = null;
+function freshChartSoon(key) {
+  clearTimeout(chartFreshTimer);
+  chartFreshTimer = setTimeout(() => { if (state.current && chartKey() === key && !document.hidden) loadChart(true, true); }, 5_000);
+}
+
+// Währung umgeschaltet: Ausschnitt behalten, Preisachse neu skalieren. Liegt der Chart in der neuen Währung schon im
+// Speicher, erscheint er sofort; sonst bleibt der alte stehen, bis der neue da ist. Danach wird still aktualisiert.
+function switchChartCurrency() {
+  if (!chart || !state.current) return;
+  chart.priceScale("right").applyOptions({ autoScale: true });
+  const hit = chartCache.get(chartKey()) || previewChart(chartData, settings.cur);
+  if (hit) { ++loadSeq; showChart(hit, true); }
+  loadChart(true);
+}
+
+// Vorschau in der anderen Währung aus dem geladenen Chart: nach Euro mit dem zuletzt bekannten Faktor des Titels
+// (alle Kerzen zum selben Kurs), zurück in die Originalwährung exakt mit dem Wechselkurs jeder Kerze
+const CHART_PX = ["price", "dayHigh", "dayLow", "high52", "low52"];
+function previewChart(d, cur) {
+  if (!d || d.symbol !== state.current.symbol || (d.currency || "") === cur) return null;
+  const scale = (f, now, extra) => {
+    const out = { ...d, ...extra, candles: d.candles.map((k, i) => [k[0], ...k.slice(1, 5).map((v) => v * f(i)), ...k.slice(5)]) };
+    for (const key of CHART_PX) if (d[key] != null) out[key] = d[key] * now;
+    return out;
+  };
+  if (cur === "EUR") {
+    const h = fxHint[d.symbol];
+    if (!h || d.origCurrency) return null;
+    if (h[1] === "EUR") return null;
+    return scale(() => h[0], h[0], { currency: "EUR", origCurrency: h[1], fx: d.candles.map(() => h[0]), fxNow: h[0] });
+  }
+  if (!d.origCurrency || !d.fx || !d.fxNow) return null;
+  return scale((i) => 1 / d.fx[i], 1 / d.fxNow, { currency: d.origCurrency, origCurrency: undefined, fx: undefined, fxNow: undefined });
+}
+
+function showChart(d, keepRange) {
+  showChartMsg("");
+  const prevLen = lastCandles.length;
+  const range = keepRange ? chart.timeScale().getVisibleLogicalRange() : null;
+  chartData = d;
+  lastCandles = convert(d);
+  if (!state.current.name || state.current.name === state.current.symbol) state.current.name = d.name;
+  buildSeries();
+  if (range) {
+    const shift = lastCandles.length - prevLen; // neue Kerzen rechts → Ausschnitt mitschieben
+    chart.timeScale().setVisibleLogicalRange({ from: range.from + shift, to: range.to + shift });
+  } else {
+    chart.priceScale("right").applyOptions({ autoScale: true });
+    state.range ? applyRange(state.range) : defaultRange();
+  }
+  updateToNow();
+  syncTools();
+  renderToolbar(); // MA-Knöpfe je nach Zahl der Kerzen freigeben
+  renderHead();
 }
 
 function updateLegend(param) {
