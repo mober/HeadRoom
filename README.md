@@ -171,10 +171,13 @@ Weitere Alarmarten (`kind` im Alarm, ohne = `price`):
   Linie zieht den Alarm mit (`sync_line_alerts`); danach bestimmt die nächste Prüfung nur die Seite neu, ohne
   auszulösen (`resync`). Wird die Linie gelöscht, bleibt der Alarm mit den letzten Punkten stehen.
 
-**Positionen:** Aktentasche 💼 neben der Glocke → Stückzahl und Einstandskurs je Stück (Handelswährung des Titels).
-Einstand als gepunktete Linie im Chart, unter dem Titel Wert und Gewinn/Verlust, in der Watchlist der Gewinn/Verlust
-in % neben dem Symbol. In der Euro-Ansicht wird der Einstand zum heutigen Kurs umgerechnet (`fx` in den Kursen), der
-Gewinn/Verlust enthält also keinen Währungseffekt. Daten: `data/users/<name>/positions.json`, auch in Export/Import.
+**Positionen:** Aktentasche 💼 neben der Glocke → Stückzahl und Einstandskurs je Stück, wahlweise in der
+Handelswährung des Titels oder in Euro (wie im Depot-Auszug; gespeichert mit `currency`). Einstand als gepunktete Linie
+im Chart, unter dem Titel Wert und Gewinn/Verlust, in der Watchlist der Gewinn/Verlust in % neben dem Symbol.
+Einstand in Handelswährung: in der Euro-Ansicht zum heutigen Kurs umgerechnet (`fx` in den Kursen), ohne Währungseffekt.
+Einstand in Euro: in der Euro-Ansicht unverändert, der Gewinn/Verlust enthält also den Währungseffekt; in der
+Originalansicht zum heutigen Kurs in die Handelswährung umgerechnet. Daten: `data/users/<name>/positions.json`, auch in
+Export/Import.
 
 **Als App installieren (PWA):** `web/manifest.webmanifest`, Icons in `web/icons/`, Service Worker `web/sw.js`.
 iPhone/iPad: Safari → Teilen → „Zum Home-Bildschirm“; Android/Chrome/Edge: Menü → „App installieren“.

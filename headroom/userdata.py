@@ -271,8 +271,8 @@ def save_prefs(user, prefs):
 
 
 # ---------------------------------------------------------------- Positionen (Einstandskurs und Stückzahl je Titel)
-# positions.json je Benutzer: {symbol: {qty, price, currency, updated}}. Kurs in Originalwährung des Titels
-# (wie Zeichnungen und Alarme); Gewinn/Verlust rechnet die App, ohne Währungseffekt.
+# positions.json je Benutzer: {symbol: {qty, price, currency, updated}}. Kurs in Handelswährung des Titels oder in EUR
+# (currency sagt, welche); Gewinn/Verlust rechnet die App (positions.js).
 
 POS_MAX = 500
 pos_lock = threading.Lock()
