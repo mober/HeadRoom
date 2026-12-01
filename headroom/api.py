@@ -31,6 +31,7 @@ from .drawings import load_drawings, save_drawings
 from .fx import CCY_RE, chart_in, facts_in, live_in, quotes
 from . import market
 from .market import INTERVALS, SLOW_REQUEST, UpstreamError, fresh_only, guard, search
+from .scan import scan
 from .storage import SYMBOL_RE, CorruptFile, clean_text
 from .telegram import (
     TG_TOKEN,
@@ -156,6 +157,9 @@ class Handler(BaseHTTPRequestHandler):
                 syms = [s for s in arg("symbols").split(",") if SYMBOL_RE.match(s)][:100]
                 cur = arg("cur").upper()
                 return self.send_json(quotes(syms, cur if CCY_RE.match(cur) else ""))
+            if url.path == "/api/scan":  # Swing-Setups (headroom/scan.py)
+                syms = [s for s in arg("symbols").split(",") if SYMBOL_RE.match(s)][:100]
+                return self.send_json(scan(syms))
             if url.path == "/api/favorites":
                 return self.send_json(favorites_payload(load_favs(user)))
             if url.path == "/api/status":

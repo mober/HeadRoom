@@ -435,6 +435,20 @@ function localXY(e) {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 function inPane(p) { const sz = paneSize(); return p.x >= 0 && p.y >= 0 && p.x <= sz.W && p.y <= sz.H; }
+// Long-Position aus dem Trade-Planer (swing.js): Einstieg an der letzten Kerze, rechter Rand 10 Kerzen weiter.
+// Kurse in der angezeigten Währung; gespeichert wird wie immer in Originalwährung.
+function addPositionDrawing(entry, target, stop) {
+  if (!chart || !mainSeries || !lastCandles.length) return;
+  const n = lastCandles.length - 1, tA = logicalToTime(n), tB = logicalToTime(n + 10);
+  const pt = (t, p) => ({ t, p: p / fxAt(t) });
+  remember();
+  const d = { id: newId(), type: "position", points: [pt(tA, entry), pt(tB, target), pt(tB, stop)], color: draw.color };
+  draw.items.push(d);
+  select(d.id);
+  save();
+  redraw();
+}
+
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 // Kopie einer Zeichnung (gleiche Form, Farbe, Text) – mit offset leicht versetzt, damit man sie sieht;

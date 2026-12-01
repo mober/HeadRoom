@@ -828,3 +828,20 @@ table.users select { padding: 3px 6px; border: 1px solid var(--line); border-rad
   .chart-wrap { height: calc(100dvh - 16px); min-height: 240px; }
   .chart-wrap.has-osc { height: calc(100dvh - 16px); min-height: 320px; }
 }
+
+/* Swingtrades (swing.js): Setup-Abzeichen, Zeile unter dem Titel, Trade-Planer */
+.setup-badge { display: inline-block; font-size: 10.5px; font-weight: 600; margin-left: 4px; padding: 0 5px; border-radius: 4px;
+  line-height: 16px; white-space: nowrap; background: var(--accent-soft); color: var(--accent); vertical-align: 1px; }
+.setup-badge.setup-breakout, .setup-badge.setup-pullback { background: color-mix(in srgb, var(--up) 16%, transparent); color: var(--up); }
+.setup-badge.prov { opacity: .75; border: 1px dashed currentColor; line-height: 14px; }
+.swing-info { margin-top: 3px; color: var(--muted); }
+.swing-info .setup-badge:first-child, .nm .setup-badge { margin-left: 0; }
+.nm .setup-badge { margin-right: 4px; }
+.link-btn { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
+.menu .link-btn { display: inline; width: auto; padding: 0; }
+.menu #planForm { width: min(360px, calc(100vw - 40px)); }
+.plan-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.menu .plan-row label, .menu .plan-row input { min-width: 0; width: 100%; box-sizing: border-box; }
+.plan-out { display: grid; gap: 3px; font-size: 12.5px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); }
+.plan-qty { font-size: 18px; font-weight: 700; }
+.menu .ok:disabled { opacity: .5; cursor: default; }

@@ -5,6 +5,7 @@ Module, von unten nach oben (jedes importiert nur aus den darüber genannten):
     storage    Datendateien lesen/schreiben, Eingaben bereinigen
     market     Yahoo Finance: Suche, Kerzen, Kurse, Cache, Schutz vor HTTP 429
     fx         Währungsumrechnung, Kurse der Watchlist
+    scan       Swing-Setups (Ausbruch, Pullback, Squeeze) auf Tageskerzen
     auth       Benutzer, Passwörter, Sessions, Login-Bremse
     userdata   Watchlisten, Einstellungen, Positionen je Benutzer
     telegram   Telegram-Bot

@@ -6,6 +6,7 @@ const SETTINGS_DEFAULT = {
   cur: "",   // "" = Originalwährung, "EUR" = alles in Euro
   chart: { tf: "1d", ctype: "candles", inds: ["vol", "ma2", "ma3"], log: false, ext: false },  // Ansicht beim Öffnen
   mas: [{ n: 20, type: "sma" }, { n: 50, type: "sma" }, { n: 200, type: "sma" }],
+  swing: { depot: 0, risk: 1 },  // Trade-Planer (swing.js): Depotwert in Euro, Risiko je Trade in %
 };
 function loadSettings() {
   const s = store.get("settings", null);
@@ -13,6 +14,7 @@ function loadSettings() {
     return {
       ...SETTINGS_DEFAULT, ...s,
       chart: { ...SETTINGS_DEFAULT.chart, ...(s.chart || {}) },
+      swing: { ...SETTINGS_DEFAULT.swing, ...(s.swing || {}) },
       mas: Array.isArray(s.mas) && s.mas.length === 3 ? s.mas : SETTINGS_DEFAULT.mas,
     };
   }

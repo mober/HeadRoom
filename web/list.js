@@ -134,10 +134,12 @@ function subsSorted(cls, subs) {
 }
 
 function renderTabs(classes) {
-  const tabs = ["Alle", ...classes];
+  // Reiter „Setups“ (swing.js), sobald der Scanner in der Liste etwas gefunden hat
+  const setups = typeof hasSetups === "function" && hasSetups();
+  const tabs = ["Alle", ...classes, ...(setups ? [SETUP_FILTER] : [])];
   if (!tabs.includes(state.filter)) state.filter = "Alle";
-  $("tabs").innerHTML = classes.length > 1
-    ? tabs.map((t) => `<button type="button" data-tab="${esc(t)}" aria-pressed="${t === state.filter}">${esc(t === "Alle" ? L("Alle", "All") : grp(t))}</button>`).join("")
+  $("tabs").innerHTML = classes.length > 1 || setups
+    ? tabs.map((t) => `<button type="button" data-tab="${esc(t)}" aria-pressed="${t === state.filter}">${t === SETUP_FILTER ? `🎯 Setups <span class="n">${state.favs.filter((f) => setupsOf(f.symbol).length).length}</span>` : esc(t === "Alle" ? L("Alle", "All") : grp(t))}</button>`).join("")
     : "";
 }
 
@@ -154,7 +156,7 @@ function rowHtml(f) {
   const sel = state.current && state.current.symbol === f.symbol ? " sel" : "";
   const sparkUp = q.spark && q.spark.length > 1 ? q.spark[q.spark.length - 1] >= q.spark[0] : true;
   return `<div class="row${sel}" data-sym="${esc(f.symbol)}" role="button" tabindex="0"${canDrag() ? ' draggable="true"' : ""}>
-      <div style="min-width:0"><div class="sym">${esc(dsym(f.symbol))}${typeof posBadge === "function" ? posBadge(f.symbol, q) : ""}</div><div class="nm">${esc(dname(f.name))}</div></div>
+      <div style="min-width:0"><div class="sym">${esc(dsym(f.symbol))}${typeof posBadge === "function" ? posBadge(f.symbol, q) : ""}</div><div class="nm">${typeof setupBadges === "function" ? setupBadges(f.symbol) : ""}${esc(dname(f.name))}</div></div>
       <div title="${L("Verlauf 1 Monat", "1-month trend")}">${sparkSvg(q.spark, sparkUp)}</div>
       <div class="vals num"><div class="px">${q.error ? '<span class="muted">–</span>' : price(q.price, f.type)}</div>
         <div class="ch ${tone(q.changePct)}">${pct(q.changePct)}</div></div>
@@ -193,6 +195,10 @@ function renderList() {
       `“${listName()}” is empty. Search for a symbol above and click ☆, copy symbols from another list (⋯) – or start with:`))}</div>
       <div class="chips" id="starterSide" style="padding:0 16px"></div>`;
     renderStarters();
+    return;
+  }
+  if (state.filter === SETUP_FILTER) { // Treffer des Scanners, ohne Gruppen
+    $("list").innerHTML = sortItems(state.favs.filter((f) => setupsOf(f.symbol).length)).map(rowHtml).join("");
     return;
   }
   const show = state.filter === "Alle" ? classes : [state.filter];
@@ -403,6 +409,7 @@ async function refreshQuotes(cur = settings.cur, fresh = false) {
     for (const q of d.quotes) { into[q.symbol] = q; learnFx(q); }
     if (cur === settings.cur) renderList();
     saveQuoteSnap();
+    if (typeof loadScan === "function") loadScan(); // Setups höchstens alle 10 Min. oder bei geänderter Liste (swing.js)
     if (!fresh && typeof freshSoon === "function") freshSoon(); // abgelaufener Stand → 5 s später frisch (app.js)
   } catch (e) { /* nächster Versuch beim nächsten Takt */ }
   finally { quoteBusy[cur] = false; }

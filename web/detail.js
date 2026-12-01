@@ -75,6 +75,7 @@ function renderHead() {
   $("vState").innerHTML = marketStatus(d);
   document.title = `${dsym(cur.symbol)} ${price(px, cur.type)} · Headroom`;
   if (typeof renderPosHead === "function") renderPosHead(px, ccy); // positions.js
+  if (typeof renderSwingHead === "function") renderSwingHead(); // swing.js
   renderStats();
 }
 
@@ -203,6 +204,7 @@ async function loadDaily(sym, fresh = false) {
     daily = convert(d);
     cachePut(dailyCache, key, daily);
     renderStats();
+    if (typeof renderSwingHead === "function") renderSwingHead(); // Stop/Ziel brauchen die ATR der Tageskerzen
     if (!fresh) { // wie beim Chart: abgelaufener Stand sofort, 5 s später frisch
       clearTimeout(dailyFreshTimer);
       dailyFreshTimer = setTimeout(() => { if (state.current?.symbol === sym && !document.hidden) loadDaily(sym, true); }, 5_000);
