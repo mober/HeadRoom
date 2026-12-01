@@ -197,6 +197,12 @@ h1, h2 { margin: 0; }
   transition: transform .2s ease, background .2s;
 }
 .theme-switch[aria-checked="true"] .knob { transform: translateX(30px); background: var(--accent); }
+/* Währung (app.js): links Originalwährung, rechts Euro – gleiche Form wie der Hell/Dunkel-Schalter */
+.user-btn + .cur-switch, .cur-switch + .theme-switch { margin-left: 0; }
+.cur-switch .knob { background: var(--accent); }
+.cur-lbl { position: relative; z-index: 1; width: 14px; text-align: center; font-size: 13px; font-weight: 700; line-height: 1; transition: color .2s; }
+.cur-switch .cur-lbl { color: var(--muted); }
+.cur-switch[aria-checked="false"] .orig, .cur-switch[aria-checked="true"] .eur { color: var(--on-accent); }
 .star {
   border: 0;
   background: none;
@@ -808,6 +814,10 @@ table.users select { padding: 3px 6px; border: 1px solid var(--line); border-rad
   .brand span { display: none; }
   .user-btn { padding: 0 9px; }
   .user-btn span { display: none; }
+  /* Schalter (Währung, Design) schmaler, damit das Suchfeld Platz behält */
+  .theme-switch { width: 52px; padding: 0 7px; }
+  .theme-switch .knob { width: 22px; height: 22px; top: 4px; left: 4px; }
+  .theme-switch[aria-checked="true"] .knob { transform: translateX(20px); }
   .side { width: 100%; border-right: 0; }
   .main { display: none; padding: 12px 16px; }
   body.show-main .side { display: none; }

@@ -9,6 +9,7 @@ function setCurrency(cur) {
   const from = settings.cur;
   settings.cur = cur;
   saveSettings();
+  syncCurSwitch();
   deriveQuotes(from, cur);
   renderList();
   refreshQuotes();
@@ -50,6 +51,19 @@ function setTheme(next) {
   if (typeof redraw === "function") redraw(); // Zeichnungen nutzen die Farben des Designs
 }
 $("theme").addEventListener("click", () => setTheme(isDark() ? "light" : "dark"));
+
+// Schalter oben: Kurse in Originalwährung ($) oder in Euro (€) – dasselbe wie in den Einstellungen
+function syncCurSwitch() {
+  const b = $("curSwitch"), eur = settings.cur === "EUR";
+  b.setAttribute("aria-checked", eur);
+  b.title = eur ? L("Kurse in Euro – zur Originalwährung wechseln", "Prices in euros – switch to original currency")
+    : L("Kurse in Originalwährung – zu Euro wechseln", "Prices in original currency – switch to euros");
+}
+$("curSwitch").addEventListener("click", () => {
+  setCurrency(settings.cur === "EUR" ? "" : "EUR");
+  if (!$("drawer").hidden) renderDrawer(); // Einstellungen offen: deren Knöpfe nachziehen
+});
+syncCurSwitch();
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { syncThemeSwitch(); applyTheme(); });
 syncThemeSwitch();
 
