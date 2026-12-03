@@ -845,6 +845,8 @@ table.users select { padding: 3px 6px; border: 1px solid var(--line); border-rad
 .setup-badge { display: inline-block; font-size: 10.5px; font-weight: 600; margin-left: 4px; padding: 0 5px; border-radius: 4px;
   line-height: 16px; white-space: nowrap; background: var(--accent-soft); color: var(--accent); vertical-align: 1px; }
 .setup-badge.setup-breakout, .setup-badge.setup-pullback { background: color-mix(in srgb, var(--up) 16%, transparent); color: var(--up); }
+.setup-badge.setup-breakdown, .setup-badge.setup-rally { background: color-mix(in srgb, var(--down) 16%, transparent); color: var(--down); }
+.setup-badge.setup-squeezeShort { background: color-mix(in srgb, var(--down) 10%, transparent); color: var(--down); }
 .setup-badge.prov { opacity: .75; border: 1px dashed currentColor; line-height: 14px; }
 .swing-info { margin-top: 3px; color: var(--muted); }
 .swing-info .setup-badge:first-child, .nm .setup-badge { margin-left: 0; }

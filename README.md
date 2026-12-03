@@ -186,15 +186,18 @@ Einstand in Euro: in der Euro-Ansicht unverändert, der Gewinn/Verlust enthält 
 Originalansicht zum heutigen Kurs in die Handelswährung umgerechnet. Daten: `data/users/<name>/positions.json`, auch in
 Export/Import.
 
-**Swingtrades (2–3 Tage, nur Long):** Der Server prüft die Tageskerzen der Watchlist (`/api/scan`, `headroom/scan.py`,
-alle 10 Min. aus dem Browser) auf drei Setups: **Ausbruch** (Schluss über dem 20-Tage-Hoch bei ≥ 1,5-fachem
-Durchschnittsvolumen; ohne Volumendaten nur der Kurs), **Pullback** (über steigendem MA50, RSI(14) in den letzten
-4 Tagen unter 40, Schluss über dem Vortageshoch) und **Squeeze** (Bollinger-Bandbreite unter den engsten 10 % der letzten
-125 Tage, Kurs über MA50 – zum Beobachten). Treffer stehen als Abzeichen in der Liste, im Reiter „🎯 Setups“ und unter
-dem Titel; bei offener Börse heißen sie „vorläufig“, weil die Tageskerze noch nicht fertig ist. Der Trade-Planer
-(Zielscheibe neben der Aktentasche) rechnet die Stückzahl so, dass ein Stop höchstens das eingestellte Risiko kostet
-(Standard 1 % vom Depotwert in Euro, gemerkt in `settings.swing`); Vorschlag Stop 1,5 × ATR(14) unter dem Einstieg,
-Ziel 2 × Risiko darüber, begrenzt auf den Depotwert. „Im Chart einzeichnen“ legt eine Long-Position als Zeichnung an.
+**Swingtrades (2–3 Tage, Long und Short):** Der Server prüft die Tageskerzen der Watchlist (`/api/scan`,
+`headroom/scan.py`, alle 10 Min. aus dem Browser) auf sechs Setups. Long: **Ausbruch** (Schluss über dem 20-Tage-Hoch
+bei ≥ 1,5-fachem Durchschnittsvolumen; ohne Volumendaten nur der Kurs), **Pullback** (über steigendem MA50, RSI(14) in
+den letzten 4 Tagen unter 40, Schluss über dem Vortageshoch) und **Squeeze** (Bollinger-Bandbreite unter den engsten
+10 % der letzten 125 Tage, Kurs über MA50 – zum Beobachten). Short, gespiegelt: **Breakdown** (Schluss unter dem
+20-Tage-Tief bei ≥ 1,5-fachem Volumen), **Rally** (unter fallendem MA50, RSI(14) in den letzten 4 Tagen über 60, Schluss
+unter dem Vortagestief) und **Squeeze** unter dem MA50. Treffer stehen als Abzeichen in der Liste (Long grün, Short rot),
+im Reiter „🎯 Setups“ und unter dem Titel; bei offener Börse heißen sie „vorläufig“, weil die Tageskerze noch nicht
+fertig ist. Der Trade-Planer (Zielscheibe neben der Aktentasche) hat einen Long/Short-Umschalter (vorbelegt mit Short,
+wenn alle Treffer Short sind) und rechnet die Stückzahl so, dass ein Stop höchstens das eingestellte Risiko kostet
+(Standard 1 % vom Depotwert in Euro, gemerkt in `settings.swing`); Vorschlag Stop 1,5 × ATR(14) gegen die Richtung,
+Ziel 2 × Risiko in Richtung, begrenzt auf den Depotwert. „Im Chart einzeichnen“ legt die Position als Zeichnung an.
 
 **Als App installieren (PWA):** `web/manifest.webmanifest`, Icons in `web/icons/`, Service Worker `web/sw.js`.
 iPhone/iPad: Safari → Teilen → „Zum Home-Bildschirm“; Android/Chrome/Edge: Menü → „App installieren“.

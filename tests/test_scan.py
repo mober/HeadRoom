@@ -71,6 +71,32 @@ class SetupTest(unittest.TestCase):
         self.assertIn("squeeze", r["setups"])
         self.assertNotIn("squeeze", scan.setups_of(candles(wide))["setups"])
 
+    # Short: gespiegelte Kurse (M − Kurs) machen aus jedem Long-Muster das passende Short-Muster
+    def test_breakdown_needs_volume(self):
+        closes = [200 - c for c in wave(120) + [110]]
+        self.assertNotIn("breakdown", scan.setups_of(candles(closes, [1000] * 121))["setups"])
+        loud = scan.setups_of(candles(closes, [1000] * 120 + [2000]))["setups"]
+        self.assertIn("breakdown", loud)
+        self.assertNotIn("breakout", loud)
+
+    def test_rally_in_downtrend(self):
+        up = self.zigzag(100, 1.5, 0.7)
+        dip = [up[-1] - 2.5 * k for k in range(1, 5)]
+        mirror = lambda xs: [400 - x for x in xs]  # noqa: E731
+        r = scan.setups_of(candles(mirror(up + dip + [dip[-1] + 3.75]), spread=0.002))["setups"]
+        self.assertIn("rally", r)
+        self.assertNotIn("pullback", r)
+        self.assertNotIn("rally", scan.setups_of(candles(mirror(up + dip), spread=0.002))["setups"])
+        # im Aufwärtstrend kein Short-Signal
+        self.assertNotIn("rally", scan.setups_of(candles(up + dip + [dip[-1] + 3.75], spread=0.002))["setups"])
+
+    def test_squeeze_short(self):
+        wide = [100 - i * 0.05 + 6 * math.sin(i) for i in range(150)]   # unruhig, leicht fallend
+        tight = [90 + 0.05 * (i % 2) for i in range(25)]                # sehr ruhig, unter dem MA50
+        r = scan.setups_of(candles(wide + tight))["setups"]
+        self.assertIn("squeezeShort", r)
+        self.assertNotIn("squeeze", r)
+
     def test_atr(self):
         # gleichbleibende Spanne von 2 ohne Lücken → ATR 2
         self.assertAlmostEqual(scan.atr([101] * 30, [99] * 30, [100] * 30), 2.0)

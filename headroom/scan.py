@@ -1,4 +1,7 @@
-"""Swing-Setups (nur Long) auf Tageskerzen: Ausbruch, Pullback im Aufwärtstrend, enge Bollinger-Bänder (Squeeze).
+"""Swing-Setups auf Tageskerzen, Long und Short.
+
+Long: Ausbruch, Pullback im Aufwärtstrend, enge Bollinger-Bänder über dem MA50 (Squeeze).
+Short (gespiegelt): Breakdown, Erholung im Abwärtstrend (Rally), enge Bollinger-Bänder unter dem MA50.
 
 Grundlage sind dieselben Tageskerzen wie im Chart (chart(symbol, "1d"), Originalwährung). Ausgewertet wird die letzte
 Kerze; solange die Börse offen ist, ist sie noch nicht fertig – das Ergebnis heißt dann „vorläufig“.
@@ -15,6 +18,7 @@ BREAKOUT_DAYS = 20    # Ausbruch über das Hoch der letzten 20 Tage …
 VOLUME_FACTOR = 1.5   # … bei mindestens 1,5-fachem Durchschnittsvolumen (20 Tage), wenn es Volumen gibt
 PULLBACK_RSI = 40     # Pullback: RSI(14) war in den letzten 4 Tagen unter 40 …
 PULLBACK_DAYS = 4     # … und der Schluss liegt wieder über dem Vortageshoch
+RALLY_RSI = 60        # Rally (Short): RSI(14) war in den letzten 4 Tagen über 60, Schluss wieder unter dem Vortagestief
 SQUEEZE_DAYS = 125    # Squeeze: Bandbreite unter den engsten 10 % des letzten halben Jahres
 SQUEEZE_PCT = 0.10
 MIN_CANDLES = 60
@@ -69,7 +73,10 @@ def bb_width(closes, n=20, k=2):
 
 
 def setups_of(candles):
-    """Setups der letzten Kerze. candles: [[t, o, h, l, c, v, …], …] aufsteigend."""
+    """Setups der letzten Kerze. candles: [[t, o, h, l, c, v, …], …] aufsteigend.
+
+    Long: breakout, pullback, squeeze. Short: breakdown, rally, squeezeShort.
+    """
     cs = candles[-LOOKBACK:]
     if len(cs) < MIN_CANDLES:
         return {"setups": [], "reason": "zu wenige Kerzen"}
@@ -83,23 +90,32 @@ def setups_of(candles):
     prior_high = max(highs[-BREAKOUT_DAYS - 1:-1])
     avg_vol = sum(vols[-BREAKOUT_DAYS - 1:-1]) / BREAKOUT_DAYS
     vol_ratio = vols[-1] / avg_vol if avg_vol > 0 and vols[-1] > 0 else None
-    out.update(breakoutLevel=prior_high, volRatio=vol_ratio)
-    if c > prior_high and (vol_ratio is None or vol_ratio >= VOLUME_FACTOR):
+    prior_low = min(lows[-BREAKOUT_DAYS - 1:-1])
+    out.update(breakoutLevel=prior_high, breakdownLevel=prior_low, volRatio=vol_ratio)
+    loud = vol_ratio is None or vol_ratio >= VOLUME_FACTOR
+    if c > prior_high and loud:
         out["setups"].append("breakout")
+    # Breakdown (Short): Schluss unter dem Tief der 20 Tage davor, ebenfalls bei kräftigem Volumen
+    if c < prior_low and loud:
+        out["setups"].append("breakdown")
 
     # Pullback im Aufwärtstrend: über steigendem MA50, RSI kurz überverkauft, Schluss wieder über dem Vortageshoch
     recent_rsi = [r for r in rsi[-PULLBACK_DAYS:] if r is not None]
     if (ma50 and ma50_before and c > ma50 and ma50 > ma50_before and recent_rsi
             and min(recent_rsi) < PULLBACK_RSI and c > highs[-2]):
         out["setups"].append("pullback")
+    # Rally im Abwärtstrend (Short): unter fallendem MA50, RSI kurz überkauft, Schluss wieder unter dem Vortagestief
+    if (ma50 and ma50_before and c < ma50 and ma50 < ma50_before and recent_rsi
+            and max(recent_rsi) > RALLY_RSI and c < lows[-2]):
+        out["setups"].append("rally")
 
-    # Squeeze: Bänder so eng wie selten im letzten halben Jahr, Kurs über dem MA50 (nur Long)
+    # Squeeze: Bänder so eng wie selten im letzten halben Jahr; über dem MA50 Long, darunter Short
     widths = [w for w in bb_width(closes)[-SQUEEZE_DAYS:] if w is not None]
-    if len(widths) >= SQUEEZE_DAYS // 2 and ma50 and c > ma50:
+    if len(widths) >= SQUEEZE_DAYS // 2 and ma50 and c != ma50:
         rank = sum(1 for w in widths if w <= widths[-1]) / len(widths)
         out["bbRank"] = rank
         if rank <= SQUEEZE_PCT:
-            out["setups"].append("squeeze")
+            out["setups"].append("squeeze" if c > ma50 else "squeezeShort")
     return out
 
 
