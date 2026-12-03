@@ -335,7 +335,9 @@ h1, h2 { margin: 0; }
 }
 .row:hover { background: var(--panel-2); }
 .row.sel { background: var(--accent-soft); border-left-color: var(--accent); }
-.row .sym { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .sym { font-weight: 600; white-space: nowrap; display: flex; align-items: baseline; min-width: 0; }
+.row .sym-t { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.row .sym .pos-badge { flex: none; }
 .row .nm { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .vals { text-align: right; }
 .row .px { font-weight: 600; }

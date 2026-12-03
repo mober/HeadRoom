@@ -156,7 +156,7 @@ function rowHtml(f) {
   const sel = state.current && state.current.symbol === f.symbol ? " sel" : "";
   const sparkUp = q.spark && q.spark.length > 1 ? q.spark[q.spark.length - 1] >= q.spark[0] : true;
   return `<div class="row${sel}" data-sym="${esc(f.symbol)}" role="button" tabindex="0"${canDrag() ? ' draggable="true"' : ""}>
-      <div style="min-width:0"><div class="sym">${esc(dsym(f.symbol))}${typeof posBadge === "function" ? posBadge(f.symbol, q) : ""}</div><div class="nm">${typeof setupBadges === "function" ? setupBadges(f.symbol) : ""}${esc(dname(f.name))}</div></div>
+      <div style="min-width:0"><div class="sym"><span class="sym-t">${esc(dsym(f.symbol))}</span>${typeof posBadge === "function" ? posBadge(f.symbol, q) : ""}</div><div class="nm">${typeof setupBadges === "function" ? setupBadges(f.symbol) : ""}${esc(dname(f.name))}</div></div>
       <div title="${L("Verlauf 1 Monat", "1-month trend")}">${sparkSvg(q.spark, sparkUp)}</div>
       <div class="vals num"><div class="px">${q.error ? '<span class="muted">–</span>' : price(q.price, f.type)}</div>
         <div class="ch ${tone(q.changePct)}">${pct(q.changePct)}</div></div>
