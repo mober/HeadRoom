@@ -54,6 +54,7 @@
       <span class="muted small" id="count"></span>
       <button class="sort-btn" id="sortBtn" type="button" aria-haspopup="menu" title="Liste sortieren"></button>
     </div>
+    <button class="pf-entry" id="pfBtn" type="button" aria-pressed="false" hidden></button>
     <div class="cooldown" id="cooldown" role="status" hidden></div>
     <div class="cooldown" id="acctWarn" role="status" hidden></div>
     <nav class="tabs" id="tabs" aria-label="Assetklassen"></nav>
@@ -124,6 +125,8 @@
       <div class="stats facts" id="facts" hidden></div>
       <p class="muted small foot">Kurse von Yahoo Finance, je nach Börse bis zu 15 Min. verzögert. Kein Anlagerat.</p>
     </section>
+
+    <section class="view pf" id="pf" aria-label="Depot-Übersicht" hidden></section>
   </main>
 </div>
 
@@ -165,6 +168,7 @@
 <script src="alerts.js"></script>
 <script src="positions.js"></script>
 <script src="swing.js"></script>
+<script src="portfolio.js"></script>
 <script src="app.js"></script>
 <script src="osc.js"></script>
 <script src="draw.js"></script>

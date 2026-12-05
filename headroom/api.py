@@ -31,6 +31,7 @@ from .drawings import load_drawings, save_drawings
 from .fx import CCY_RE, chart_in, facts_in, live_in, quotes
 from . import market
 from .market import INTERVALS, SLOW_REQUEST, UpstreamError, fresh_only, guard, search
+from .portfolio import portfolio
 from .scan import scan
 from .storage import SYMBOL_RE, CorruptFile, clean_text
 from .telegram import (
@@ -182,6 +183,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"alerts": load_alerts(user)})
             if url.path == "/api/positions":
                 return self.send_json({"positions": load_positions(user)})
+            if url.path == "/api/portfolio":  # Depot-Übersicht in Euro (headroom/portfolio.py)
+                return self.send_json(portfolio(user))
             if url.path == "/api/telegram":
                 return self.send_json(telegram_status(user))
             if url.path == "/api/users":

@@ -20,6 +20,7 @@ function setPositions(map) {
   posState.map = map && typeof map === "object" ? map : {};
   posRender();
   loadPosFx();
+  if (typeof pfPositionsChanged === "function") pfPositionsChanged(); // Depot-Übersicht (portfolio.js)
 }
 function posRender() {
   if (typeof renderList === "function") renderList();

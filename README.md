@@ -117,7 +117,7 @@ Token wie in Schritt 4 ablegen. Bestehende Verbindungen bleiben erhalten, weil s
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests     # Listen, Export/Import, Alarme, Positionen, Telegram, Datendateien, Anmeldung/Rechte, Währungen, Kursdaten – ohne Netz
+python3 -m unittest discover -s tests     # Listen, Export/Import, Alarme, Positionen, Depot-Übersicht, Telegram, Datendateien, Anmeldung/Rechte, Währungen, Kursdaten – ohne Netz
 ```
 
 Linter (Regeln in `ruff.toml`, muss ohne Meldung durchlaufen):
@@ -132,7 +132,7 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
 - `server.py` startet nur den Server; der Code liegt im Paket `headroom/` (jedes Modul importiert nur aus den davor genannten; einzige Ausnahme: `drawings` ruft beim Speichern `alerts` auf):
   `config` (Pfade), `storage` (Datendateien, Eingaben bereinigen), `market` (Yahoo: Suche, Kerzen, Kurse, Cache, Schutz vor 429),
   `fx` (Währungsumrechnung, Kurse der Liste), `auth` (Benutzer, Sessions, Login-Bremse), `userdata` (Listen, Einstellungen,
-  Positionen), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `api` (HTTP-Server, Endpunkte, `main()`).
+  Positionen), `portfolio` (Depot-Übersicht), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `api` (HTTP-Server, Endpunkte, `main()`).
 - Zwischenspeicher (`market.TTLCache`): Yahoo-Antworten im Arbeitsspeicher und in `data/cache.sqlite`, damit nach einem
   Neustart sofort der letzte Stand da ist. Abgelaufene Einträge liefert `cached()` sofort und fragt Yahoo im Hintergrund
   (stale-while-revalidate); der Browser lädt 5 s später mit `&fresh=1` nach, ebenso sein 60-s-Takt. `fresh=1`,
@@ -158,7 +158,7 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
 - `web/index.html`, `web/style.css` – Oberfläche ohne Build-Schritt. Skripte (klassisch, teilen sich den globalen Bereich, Reihenfolge in `index.html`):
   `util.js` (Hilfen, api, Menü), `state.js` (Einstellungen, Zustand), `list.js` (Favoritenliste, Kurse), `search.js` (Suche, Tasten),
   `indicators.js` (MA, Bollinger), `chart.js` (Chart, Legende), `detail.js` (Kopf, Kacheln, openSymbol), `live.js` (Live-Kurs), `app.js` (Theme, Start); `web/osc.js` – RSI 14 und MACD 12/26/9
-  als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
+  als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/portfolio.js` – Depot-Übersicht; `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
 
 **Kursalarme (Telegram):** Glocke 🔔 neben dem Stern → Ziel-Kurs (vorbelegt mit dem aktuellen Kurs; darüber =
 „steigt auf“, darunter = „fällt auf“) und optional eine Notiz. Auch an einer gewählten horizontalen Linie im Chart
@@ -185,6 +185,16 @@ Einstand in Handelswährung: in der Euro-Ansicht zum heutigen Kurs umgerechnet (
 Einstand in Euro: in der Euro-Ansicht unverändert, der Gewinn/Verlust enthält also den Währungseffekt; in der
 Originalansicht zum heutigen Kurs in die Handelswährung umgerechnet. Daten: `data/users/<name>/positions.json`, auch in
 Export/Import.
+
+**Depot-Übersicht:** Knopf „💼 Depot“ über der Liste (sobald es Positionen gibt, mit Gesamtwert und Tagesänderung)
+bzw. `#depot`. Zeigt alle Positionen aus allen Listen zusammen, immer in Euro: Gesamtwert, Einstand,
+Gewinn/Verlust, heute; Performance über 1 Woche, 1/3/6 Monate, seit 1.1., 1/3/5 Jahre (Klick wählt den Ausschnitt im
+Chart des Depotwerts); Aufteilung nach Assetklasse, Aktien nach Sektor (Einordnung aus der Watchlist) und
+Handelswährung; Tabelle aller Positionen (Klick öffnet den Chart). Server: `/api/portfolio` (`headroom/portfolio.py`):
+Kurs und Tagesänderung wie in der Liste (`quotes`), Verlauf aus den Tageskerzen in Euro (`chart_in`, 5 Jahre), Tage
+ohne Kurs mit dem letzten Schluss aufgefüllt. Der Verlauf rechnet mit den **heutigen Stückzahlen** – Käufe und
+Verkäufe kennt die App nicht; vor dem ersten Kurs eines jüngeren Titels zählt dessen erster Kurs (`fullFrom`, in der
+App mit * markiert). Letzter Stand im Browser (`pfSnap`, wird beim Abmelden gelöscht).
 
 **Swingtrades (2–3 Tage, Long und Short):** Der Server prüft die Tageskerzen der Watchlist (`/api/scan`,
 `headroom/scan.py`, alle 10 Min. aus dem Browser) auf sechs Setups. Long: **Ausbruch** (Schluss über dem 20-Tage-Hoch

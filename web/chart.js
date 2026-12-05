@@ -107,6 +107,7 @@ document.addEventListener("keydown", (e) => {
 
 function applyTheme() {
   applyScheme(); // Farbschema hat je Hell/Dunkel eigene Töne (schemes.js)
+  if (typeof pfApplyTheme === "function") pfApplyTheme(); // Wertverlauf der Depot-Übersicht
   if (!chart) return;
   const c = chartColors();
   chart.applyOptions({

@@ -77,7 +77,8 @@ async function start() {
   loadPositions(); // Einstandskurse (positions.js)
   const m = location.hash.match(/s=([^&]+)/);
   const sym = m ? decodeURIComponent(m[1]) : null;
-  if (sym) openSymbol(favOf(sym) || { symbol: sym, name: sym }, true);
+  if (location.hash === "#depot") openPortfolio(true);
+  else if (sym) openSymbol(favOf(sym) || { symbol: sym, name: sym }, true);
   else if (state.favs.length && !isMobile()) openSymbol(state.favs[0]);
   refreshQuotes();
   setInterval(() => refreshQuotes(settings.cur, true), 60_000);

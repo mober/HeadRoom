@@ -36,6 +36,7 @@ const STATIC_EN = {
   "Startseite": "Home",
   "Aktie, Rohstoff, Crypto suchen … ( / )": "Search stocks, commodities, crypto … ( / )",
   "Titel suchen": "Search symbols",
+  "Depot-Übersicht": "Portfolio overview",
   "Dunkles Design": "Dark theme",
   "Favoriten": "Watchlist",
   "Liste sortieren": "Sort list",

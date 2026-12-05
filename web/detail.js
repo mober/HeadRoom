@@ -235,6 +235,7 @@ function openSymbol(item, fromHash) {
   if (!item) return;
   state.current = { ...item };
   $("empty").hidden = true;
+  if (typeof closePortfolio === "function") closePortfolio();
   $("view").hidden = false;
   if (!chart) initChart();
   renderToolbar();
