@@ -912,6 +912,11 @@ table.users select { padding: 3px 6px; border: 1px solid var(--line); border-rad
 .pf-table td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pf-table th:first-child, .pf-table td:first-child { text-align: left; white-space: normal; min-width: 160px; }
 .pf-table tbody tr:last-child td { border-bottom: 0; }
+.pf-table-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.pf-table-head .pf-h { margin: 0; margin-right: auto; }
+.pf-table tr.pf-cat { cursor: default; background: var(--panel-2); font-weight: 600; }
+.pf-table tr.pf-cat:hover { background: var(--panel-2); }
+.pf-table tr.pf-cat i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
 .pf-table tbody tr { cursor: pointer; }
 .pf-table tbody tr:hover, .pf-table tbody tr:focus-visible { background: var(--panel-2); outline: none; }
 @media (max-width: 760px), (max-height: 520px) and (pointer: coarse) {
