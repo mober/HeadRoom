@@ -203,7 +203,7 @@ App mit * markiert). Letzter Stand im Browser (`pfSnap`, wird beim Abmelden gel�
 `headroom/scan.py`, alle 10 Min. aus dem Browser) auf sechs Setups. Long: **Ausbruch** (Schluss über dem 20-Tage-Hoch
 bei ≥ 1,5-fachem Durchschnittsvolumen; ohne Volumendaten nur der Kurs), **Pullback** (über steigendem MA50, RSI(14) in
 den letzten 4 Tagen unter 40, Schluss über dem Vortageshoch) und **Squeeze** (Bollinger-Bandbreite unter den engsten
-10 % der letzten 125 Tage, Kurs über MA50 – zum Beobachten). Short, gespiegelt: **Breakdown** (Schluss unter dem
+5 % der letzten 125 Tage, Kurs über MA50 – zum Beobachten). Short, gespiegelt: **Breakdown** (Schluss unter dem
 20-Tage-Tief bei ≥ 1,5-fachem Volumen), **Rally** (unter fallendem MA50, RSI(14) in den letzten 4 Tagen über 60, Schluss
 unter dem Vortagestief) und **Squeeze** unter dem MA50. Treffer stehen als Abzeichen in der Liste (Long grün, Short rot),
 im Reiter „🎯 Setups“ und unter dem Titel; bei offener Börse heißen sie „vorläufig“, weil die Tageskerze noch nicht

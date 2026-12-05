@@ -19,8 +19,8 @@ VOLUME_FACTOR = 1.5   # … bei mindestens 1,5-fachem Durchschnittsvolumen (20 T
 PULLBACK_RSI = 40     # Pullback: RSI(14) war in den letzten 4 Tagen unter 40 …
 PULLBACK_DAYS = 4     # … und der Schluss liegt wieder über dem Vortageshoch
 RALLY_RSI = 60        # Rally (Short): RSI(14) war in den letzten 4 Tagen über 60, Schluss wieder unter dem Vortagestief
-SQUEEZE_DAYS = 125    # Squeeze: Bandbreite unter den engsten 10 % des letzten halben Jahres
-SQUEEZE_PCT = 0.10
+SQUEEZE_DAYS = 125    # Squeeze: Bandbreite unter den engsten 5 % des letzten halben Jahres
+SQUEEZE_PCT = 0.05
 MIN_CANDLES = 60
 
 
