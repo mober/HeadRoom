@@ -145,7 +145,8 @@ function renderPortfolio() {
         <div class="k">${p.label}${p.partial ? " *" : ""}</div>
         <div class="v ${tone(p.rel)}">${p.rel == null ? "–" : pct(p.rel)}</div>
         <div class="muted small">${p.abs == null ? "&nbsp;" : signedEur(p.abs)}</div></button>`).join("")}</div>
-    <div class="pf-chart-wrap"><div class="pf-chart" id="pfChart" role="img" aria-label="${L("Depotwert im Zeitverlauf", "Portfolio value over time")}"></div></div>
+    <div class="pf-chart-wrap" id="pfChartWrap"><div class="pf-chart" id="pfChart" role="img" aria-label="${L("Depotwert im Zeitverlauf", "Portfolio value over time")}"></div>
+      <div class="pf-zoom-hint" aria-hidden="true">${L("Klicken, um mit Mausrad oder Fingern zu zoomen", "Click to zoom with the mouse wheel or fingers")}</div></div>
     <p class="muted small">${L("Wertentwicklung der heutigen Positionen mit den heutigen Stückzahlen (Käufe und Verkäufe im Zeitraum sind nicht berücksichtigt), Kurse je Tag zum damaligen Wechselkurs in Euro.",
       "Performance of today’s positions at today’s quantities (buys and sells during the period are not included), daily prices converted to euros at the rate of the day.")}${anyPartial ? " " + L(`* Nicht alle Titel haben Kurse so weit zurück (vollständig ab ${fmtDay(d.fullFrom)}); davor zählt ihr erster Kurs.`,
       `* Not all symbols have prices that far back (complete from ${fmtDay(d.fullFrom)}); before that their first price counts.`) : ""}</p>`;
@@ -265,7 +266,8 @@ function drawPfChart(hist) {
     rightPriceScale: { borderColor: c.line, scaleMargins: { top: 0.1, bottom: 0.05 } },
     timeScale: { borderColor: c.line, fixLeftEdge: true, fixRightEdge: true },
     localization: { locale: LOCALE, priceFormatter: (v) => eur(v, 0) },
-    handleScroll: { vertTouchDrag: false }, handleScale: { axisPressedMouseMove: false },
+    // Mausrad und Zwei-Finger-Zoom erst nach einem Klick in den Chart (pfZoom) – sonst fängt der Chart das Scrollen der Seite ab
+    handleScroll: { vertTouchDrag: false, mouseWheel: false }, handleScale: { axisPressedMouseMove: false, mouseWheel: false, pinch: false },
   });
   pf.series = pf.chart.addAreaSeries({
     lineColor: c.accent, lineWidth: 2, topColor: c.accent + "38", bottomColor: c.accent + "05",
@@ -273,7 +275,26 @@ function drawPfChart(hist) {
   });
   pf.series.setData(hist.map(([t, v]) => ({ time: t, value: v })));
   fitPfRange();
+  bindPfZoom();
 }
+// Zoomen per Mausrad/Fingern an- und ausschalten: an mit Klick in den Chart, aus beim Verlassen oder Klick daneben
+function pfZoom(on) {
+  const w = $("pfChartWrap");
+  if (!pf.chart || !w || w.classList.contains("zoom") === on) return;
+  w.classList.toggle("zoom", on);
+  pf.chart.applyOptions({ handleScroll: { mouseWheel: on }, handleScale: { mouseWheel: on, pinch: on } });
+}
+function bindPfZoom() {
+  const w = $("pfChartWrap");
+  if (!w) return;
+  w.classList.remove("zoom"); // neuer Chart (Aktualisierung, Design) startet ohne Mausrad-Zoom
+  if (w.dataset.zoomBound) return;
+  w.dataset.zoomBound = "1";
+  w.addEventListener("click", () => pfZoom(true));
+  w.addEventListener("mouseleave", () => pfZoom(false));
+}
+document.addEventListener("pointerdown", (e) => { if (pf.chart && !e.target.closest("#pfChartWrap")) pfZoom(false); });
+
 function fitPfRange() {
   if (!pf.chart || !pf.data?.history?.length) return;
   const hist = pf.data.history, from = periodStart(pf.range);
