@@ -168,13 +168,15 @@ function renderPortfolio() {
 
   const table = `<h2 class="pf-h">${L("Positionen", "Positions")}</h2>
     <div class="pf-table-wrap"><table class="pf-table">
-      <thead><tr><th>${L("Titel", "Symbol")}</th><th>${L("Stück", "Qty")}</th><th>${L("Kurs", "Price")}</th><th>${L("Wert", "Value")}</th><th>${L("Anteil", "Weight")}</th><th>${L("Heute", "Today")}</th><th>${L("Gewinn/Verlust", "Gain/loss")}</th></tr></thead>
+      <thead><tr><th>${L("Titel", "Symbol")}</th><th>${L("Stück", "Qty")}</th><th>${L("Einstand", "Cost")}</th><th>${L("Kurs", "Price")}</th><th>${L("Wert", "Value")}</th><th>${L("Anteil", "Weight")}</th><th>${L("Heute", "Today")}</th><th>${L("Gewinn/Verlust", "Gain/loss")}</th></tr></thead>
       <tbody>${rows.map((r) => `<tr data-pfsym="${esc(r.symbol)}" tabindex="0">
         <td><b>${esc(dsym(r.symbol))}</b> <span class="muted">${esc(r.name)}</span><div class="muted small">${esc(grp(r.cls))}${r.sub ? " · " + esc(grp(r.sub)) : ""}</div></td>
-        <td>${fmtQty(r.qty)}</td><td>${eur(r.price, decimals(r.price, r.type))}</td><td><b>${eur(r.value)}</b></td><td>${num(r.weight, 1)}${L(" %", "%")}</td>
+        <td>${fmtQty(r.qty)}</td>
+        <td>${eur(r.cost, decimals(r.cost, r.type))}${r.entryCurrency && r.entryCurrency !== PF_CUR ? ` <span class="muted small">(${price(r.entry, r.type)} ${esc(r.entryCurrency)})</span>` : ""}<div class="muted small">${eur(r.costValue)}</div></td>
+        <td>${eur(r.price, decimals(r.price, r.type))}</td><td><b>${eur(r.value)}</b></td><td>${num(r.weight, 1)}${L(" %", "%")}</td>
         <td class="${tone(r.changePct)}">${pct(r.changePct)}</td>
         <td class="${tone(r.pnl)}">${signedEur(r.pnl)}<div class="small">${pct(r.pnlPct)}</div></td></tr>`).join("")}
-      ${d.missing.map((m) => `<tr data-pfsym="${esc(m.symbol)}" tabindex="0"><td><b>${esc(dsym(m.symbol))}</b> <span class="muted">${esc(m.name)}</span></td><td colspan="6" class="down small">${L("Kein Kurs", "No price")}: ${esc(m.error)}</td></tr>`).join("")}
+      ${d.missing.map((m) => `<tr data-pfsym="${esc(m.symbol)}" tabindex="0"><td><b>${esc(dsym(m.symbol))}</b> <span class="muted">${esc(m.name)}</span></td><td colspan="7" class="down small">${L("Kein Kurs", "No price")}: ${esc(m.error)}</td></tr>`).join("")}
       </tbody></table></div>`;
 
   el.innerHTML = head + summary + perfHtml + alloc + table +

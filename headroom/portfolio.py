@@ -62,6 +62,7 @@ def position_row(sym, p, data, info, q=None):
         "symbol": sym, "name": info.get("name") or data.get("name") or sym, "type": info.get("type") or data.get("type") or "",
         "cls": cls or "Sonstige", "sub": sub or "", "currency": orig,
         "qty": qty, "price": px, "cost": cost, "value": value, "costValue": qty * cost,
+        "entry": p["price"], "entryCurrency": p.get("currency") or orig,  # Einstand je Stück, wie eingetragen
         "pnl": value - qty * cost, "pnlPct": (px / cost - 1) * 100 if cost else None,
         "changePct": chg, "dayChange": value - value / (1 + chg / 100) if chg is not None else None,
         "first": day_of(candles[0][0]) if candles else None,  # erster Kurs überhaupt (jünger als das Fenster?)

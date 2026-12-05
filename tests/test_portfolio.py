@@ -66,6 +66,8 @@ class PortfolioTest(unittest.TestCase):
         self.assertEqual([r["symbol"] for r in d["positions"]], ["AAPL", "BTC-EUR"])  # nach Wert sortiert
         self.assertAlmostEqual(sum(r["weight"] for r in d["positions"]), 100)
         self.assertEqual(d["missing"][0]["symbol"], "GONE")
+        aapl = d["positions"][0]
+        self.assertEqual((aapl["entry"], aapl["entryCurrency"], aapl["cost"]), (80, "USD", 40))  # wie eingetragen + in Euro
 
     def test_day_change_only_from_known(self):
         d = portfolio.portfolio(U)
