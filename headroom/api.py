@@ -27,11 +27,14 @@ from .auth import (
     users_list,
 )
 from .config import DATA, WEB
+from .cryptodash import crypto_overview
 from .drawings import load_drawings, save_drawings
 from .fx import CCY_RE, chart_in, facts_in, live_in, quotes
 from . import market
 from .market import INTERVALS, SLOW_REQUEST, UpstreamError, fresh_only, guard, search
+from .momentum import momentum
 from .portfolio import portfolio
+from .regime import regime
 from .scan import scan
 from .storage import SYMBOL_RE, CorruptFile, clean_text
 from .telegram import (
@@ -158,6 +161,14 @@ class Handler(BaseHTTPRequestHandler):
                 syms = [s for s in arg("symbols").split(",") if SYMBOL_RE.match(s)][:100]
                 cur = arg("cur").upper()
                 return self.send_json(quotes(syms, cur if CCY_RE.match(cur) else ""))
+            if url.path == "/api/crypto":  # Daten aus dem Crypto-Dashboard (headroom/cryptodash.py)
+                return self.send_json(crypto_overview())
+            if url.path == "/api/momentum":  # Ranking nach relativer Stärke (headroom/momentum.py)
+                syms = [s for s in arg("symbols").split(",") if SYMBOL_RE.match(s)][:100]
+                cur = arg("cur").upper()
+                return self.send_json(momentum(syms, cur if CCY_RE.match(cur) else ""))
+            if url.path == "/api/regime":  # Marktampel (headroom/regime.py)
+                return self.send_json(regime())
             if url.path == "/api/scan":  # Swing-Setups (headroom/scan.py)
                 syms = [s for s in arg("symbols").split(",") if SYMBOL_RE.match(s)][:100]
                 return self.send_json(scan(syms))

@@ -166,7 +166,8 @@ function rowHtml(f) {
 
 const SORTS = [["manual", L("Manuell (ziehen zum Sortieren)", "Manual (drag to reorder)"), L("Manuell", "Manual")], ["name", "Name A–Z", "Name"],
   ["chgDesc", L("Tagesänderung – Gewinner zuerst", "Daily change – gainers first"), L("Gewinner", "Gainers")],
-  ["chgAsc", L("Tagesänderung – Verlierer zuerst", "Daily change – losers first"), L("Verlierer", "Losers")]];
+  ["chgAsc", L("Tagesänderung – Verlierer zuerst", "Daily change – losers first"), L("Verlierer", "Losers")],
+  ["momentum", L("Momentum (3–12 Monate) – stärkste zuerst", "Momentum (3–12 months) – strongest first"), "Momentum"]];
 
 function sortItems(items) {
   const chg = (f) => state.quotes[f.symbol]?.changePct;
@@ -179,6 +180,7 @@ function sortItems(items) {
   if (state.sort === "name") return [...items].sort((a, b) => (a.name || a.symbol).localeCompare(b.name || b.symbol, "de"));
   if (state.sort === "chgDesc") return [...items].sort(byChg(1));
   if (state.sort === "chgAsc") return [...items].sort(byChg(-1));
+  if (state.sort === "momentum") return [...items].sort((a, b) => (rkScore(b.symbol) ?? -Infinity) - (rkScore(a.symbol) ?? -Infinity)); // ranking.js
   return items;
 }
 const canDrag = () => state.sort === "manual" && state.grouped;
@@ -186,6 +188,8 @@ const canDrag = () => state.sort === "manual" && state.grouped;
 let listDirty = false, dragSym = null;
 function renderList() {
   if (dragSym) { listDirty = true; return; } // nicht mitten im Ziehen neu aufbauen
+  if (typeof hmRefresh === "function") hmRefresh(); // offene Heatmap zeigt dieselben Titel und Kurse
+  if (typeof rkListChanged === "function") rkListChanged(); // Ranking: andere Liste/Währung → neu laden
   const classes = classesInUse();
   renderTabs(classes);
   $("count").textContent = state.favs.length ? `${state.favs.length} ${L("Titel", state.favs.length === 1 ? "symbol" : "symbols")}` : "";
@@ -273,7 +277,7 @@ $("sortBtn").addEventListener("click", (e) => {
   m.onclick = (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
-    if (b.dataset.sort) { state.sort = b.dataset.sort; store.set("listSort", state.sort); }
+    if (b.dataset.sort) { state.sort = b.dataset.sort; store.set("listSort", state.sort); if (state.sort === "momentum") loadRanking(); }
     if (b.hasAttribute("data-grouped")) { state.grouped = !state.grouped; store.set("listGrouped", state.grouped); }
     closeMenu();
     renderList();

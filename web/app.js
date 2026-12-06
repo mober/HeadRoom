@@ -74,10 +74,14 @@ async function start() {
   try { await loadFavs(); }
   catch (e) { $("list").innerHTML = `<div style="padding:16px" class="down">${L("Favoriten konnten nicht geladen werden", "Could not load watchlist")}: ${esc(e.message)}</div>`; }
   startAlerts(); // Kursalarme (alerts.js), läuft nebenher
+  startRegime(); // Marktampel (regime.js)
+  startCrypto(); // Daten aus dem Crypto-Dashboard (cryptodash.js)
   loadPositions(); // Einstandskurse (positions.js)
   const m = location.hash.match(/s=([^&]+)/);
   const sym = m ? decodeURIComponent(m[1]) : null;
   if (location.hash === "#depot") openPortfolio(true);
+  else if (location.hash === "#heatmap") openHeatmap(true);
+  else if (location.hash === "#ranking") openRanking(true);
   else if (sym) openSymbol(favOf(sym) || { symbol: sym, name: sym }, true);
   else if (state.favs.length && !isMobile()) openSymbol(state.favs[0]);
   refreshQuotes();

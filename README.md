@@ -117,7 +117,7 @@ Token wie in Schritt 4 ablegen. Bestehende Verbindungen bleiben erhalten, weil s
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests     # Listen, Export/Import, Alarme, Positionen, Depot-Übersicht, Telegram, Datendateien, Anmeldung/Rechte, Währungen, Kursdaten – ohne Netz
+python3 -m unittest discover -s tests     # Listen, Export/Import, Alarme, Positionen, Depot-Übersicht, Marktampel, Ranking, Crypto-Dashboard, Telegram, Datendateien, Anmeldung/Rechte, Währungen, Kursdaten – ohne Netz
 ```
 
 Linter (Regeln in `ruff.toml`, muss ohne Meldung durchlaufen):
@@ -132,7 +132,7 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
 - `server.py` startet nur den Server; der Code liegt im Paket `headroom/` (jedes Modul importiert nur aus den davor genannten; einzige Ausnahme: `drawings` ruft beim Speichern `alerts` auf):
   `config` (Pfade), `storage` (Datendateien, Eingaben bereinigen), `market` (Yahoo: Suche, Kerzen, Kurse, Cache, Schutz vor 429),
   `fx` (Währungsumrechnung, Kurse der Liste), `auth` (Benutzer, Sessions, Login-Bremse), `userdata` (Listen, Einstellungen,
-  Positionen), `portfolio` (Depot-Übersicht), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `api` (HTTP-Server, Endpunkte, `main()`).
+  Positionen), `portfolio` (Depot-Übersicht), `scan` (Swing-Setups), `regime` (Marktampel), `momentum` (Ranking), `cryptodash` (Daten des Crypto-Dashboards), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `api` (HTTP-Server, Endpunkte, `main()`).
 - Zwischenspeicher (`market.TTLCache`): Yahoo-Antworten im Arbeitsspeicher und in `data/cache.sqlite`, damit nach einem
   Neustart sofort der letzte Stand da ist. Abgelaufene Einträge liefert `cached()` sofort und fragt Yahoo im Hintergrund
   (stale-while-revalidate); der Browser lädt 5 s später mit `&fresh=1` nach, ebenso sein 60-s-Takt. `fresh=1`,
@@ -158,7 +158,7 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
 - `web/index.html`, `web/style.css` – Oberfläche ohne Build-Schritt. Skripte (klassisch, teilen sich den globalen Bereich, Reihenfolge in `index.html`):
   `util.js` (Hilfen, api, Menü), `state.js` (Einstellungen, Zustand), `list.js` (Favoritenliste, Kurse), `search.js` (Suche, Tasten),
   `indicators.js` (MA, Bollinger), `chart.js` (Chart, Legende), `detail.js` (Kopf, Kacheln, openSymbol), `live.js` (Live-Kurs), `app.js` (Theme, Start); `web/osc.js` – RSI 14 und MACD 12/26/9
-  als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/portfolio.js` – Depot-Übersicht; `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
+  als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/portfolio.js` – Depot-Übersicht; `web/regime.js` – Marktampel; `web/heatmap.js` – Heatmap; `web/ranking.js` – Ranking nach relativer Stärke; `web/cryptodash.js` – Crypto-Lage; `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
 
 **Kursalarme (Telegram):** Glocke 🔔 neben dem Stern → Ziel-Kurs (vorbelegt mit dem aktuellen Kurs; darüber =
 „steigt auf“, darunter = „fällt auf“) und optional eine Notiz. Auch an einer gewählten horizontalen Linie im Chart
@@ -200,6 +200,35 @@ Kurs und Tagesänderung wie in der Liste (`quotes`), Verlauf aus den Tageskerzen
 ohne Kurs mit dem letzten Schluss aufgefüllt. Der Verlauf rechnet mit den **heutigen Stückzahlen** – Käufe und
 Verkäufe kennt die App nicht; vor dem ersten Kurs eines jüngeren Titels zählt dessen erster Kurs (`fullFrom`, in der
 App mit * markiert). Letzter Stand im Browser (`pfSnap`, wird beim Abmelden gelöscht).
+
+**Heatmap:** Knopf ▦ über der Liste bzw. `#heatmap` – eine Kachel je Titel der aktiven Liste, gruppiert nach
+Assetklasse (Squarified Treemap). Farbe = Änderung **heute**, über **7 Tage** oder **1 Monat** in 7 Stufen (volle Farbe ab
+±3 / ±8 / ±15 %, um 0 grau), Zahl auf jeder Kachel; Größe **gleich** oder **nach Depotwert** (nur Positionen, Euro aus
+`/api/portfolio`). Daten wie in der Liste (`state.quotes`: Tagesänderung bzw. 1-Monats-Verlauf), keine eigene Abfrage.
+Hover zeigt alle drei Zeiträume, Klick öffnet den Chart; Wahl gemerkt in `hmPeriod` / `hmSize`.
+
+**Relative Stärke (Ranking):** Knopf 🏆 über der Liste bzw. `#ranking` – Titel der aktiven Liste nach
+Momentum-Score = Mittel der Renditen über 3, 6 und 12 Monate (der letzte Monat zählt nicht mit; ohne 6 bzw. 12 Monate
+Verlauf reichen zwei Zeiträume, ohne 3 Monate kein Score). Spalten: Score, 1/3/6/12 Monate, Abstand zur 200-Tage-Linie
+und zum 52-Wochen-Hoch; Klick auf eine Überschrift sortiert (`rkSort`), Filter nach Assetklasse, Rang innerhalb der
+gezeigten Titel (oberes/unteres Viertel markiert). Die Liste sortiert über ⇅ ebenfalls nach „Momentum“. Server:
+`/api/momentum?symbols=&cur=` (`headroom/momentum.py`, Tageskerzen wie im Chart, in der angezeigten Währung); Browser
+alle 30 Min., letzter Stand in `rankSnap` (wird beim Abmelden gelöscht).
+
+**Crypto-Dashboard:** Läuft auf demselben Server das Crypto-Dashboard (`/opt/crypto-dashboard`, Port 8000), zeigt
+Headroom dessen Daten: in der Detailansicht eines Coins den Bereich **Crypto-Lage** – Stimmungs-Score (−100 Angst bis
++100 Gier) mit Lage, Empfehlung und Signalen (nur BTC, ETH, SOL), Liquidationen der letzten 24 h für den Coin und gesamt
+(Long/Short-Anteil, Binance/Bybit/OKX), Fear & Greed und BTC-Dominanz – und in der Marktampel eine Zeile mit Fear & Greed
+und den Liquidationen. Server: `/api/crypto` (`headroom/cryptodash.py`) fragt `/api/sentiment` und
+`/api/liq-overview?window=24h` des Dashboards ab (Adresse `CRYPTO_DASHBOARD_URL`, Standard `http://127.0.0.1:8000`;
+Zwischenspeicher 2 Min., Fehler 1 Min.). Ohne Dashboard (z. B. lokal) bleibt alles ausgeblendet; zum Testen lokal:
+`ssh -N -L 8000:127.0.0.1:8000 maxheadroom`. Browser alle 5 Min., letzter Stand in `cryptoSnap`.
+
+**Marktampel:** Knopf oben neben dem Konto – **Risk-on**, **Neutral** oder **Risk-off** mit Punktzahl. Je Signal +1, 0
+oder −1: S&P 500, Nasdaq 100, DAX und Bitcoin über (+1) oder unter (−1) ihrer 200-Tage-Linie, VIX unter 20 (+1), 20–30
+(0), ab 30 (−1); Summe ab +2 Risk-on, ab −2 Risk-off. Klick zeigt die Signale, Klick auf ein Signal dessen Chart.
+Server: `/api/regime` (`headroom/regime.py`, Tageskerzen in Originalwährung), Browser alle 5 Min., letzter Stand in
+`localStorage.regimeSnap`.
 
 **Swingtrades (2–3 Tage, Long und Short):** Der Server prüft die Tageskerzen der Watchlist (`/api/scan`,
 `headroom/scan.py`, alle 10 Min. aus dem Browser) auf sechs Setups. Long: **Ausbruch** (Schluss über dem 20-Tage-Hoch

@@ -37,6 +37,8 @@ const STATIC_EN = {
   "Aktie, Rohstoff, Crypto suchen … ( / )": "Search stocks, commodities, crypto … ( / )",
   "Titel suchen": "Search symbols",
   "Depot-Übersicht": "Portfolio overview",
+  "Heatmap der Liste": "Heatmap of the list",
+  "Ranking nach relativer Stärke": "Ranking by relative strength",
   "Dunkles Design": "Dark theme",
   "Favoriten": "Watchlist",
   "Liste sortieren": "Sort list",

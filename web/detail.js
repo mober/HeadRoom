@@ -236,6 +236,8 @@ function openSymbol(item, fromHash) {
   state.current = { ...item };
   $("empty").hidden = true;
   if (typeof closePortfolio === "function") closePortfolio();
+  if (typeof closeHeatmap === "function") closeHeatmap();
+  if (typeof closeRanking === "function") closeRanking();
   $("view").hidden = false;
   if (!chart) initChart();
   renderToolbar();
@@ -251,6 +253,7 @@ function openSymbol(item, fromHash) {
   scheduleLive(800); // erster Live-Kurs gleich, danach im Takt des Marktstatus
   document.querySelectorAll("#list .row").forEach((r) => r.classList.toggle("sel", r.dataset.sym === item.symbol));
   if (typeof drawSymbol === "function") drawSymbol(item.symbol);
+  if (typeof renderCryptoPanel === "function") renderCryptoPanel(); // Crypto-Lage (cryptodash.js)
   if (!fromHash) history.replaceState(null, "", "#s=" + encodeURIComponent(item.symbol));
   if (isMobile()) { document.body.classList.add("show-main"); $("main").scrollTop = 0; }
 }

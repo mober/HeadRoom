@@ -31,6 +31,7 @@
            placeholder="Aktie, Rohstoff, Crypto suchen …  ( / )" aria-label="Titel suchen">
     <div class="results" id="results" role="listbox" hidden></div>
   </div>
+  <button class="regime" id="regimeBtn" type="button" aria-haspopup="dialog" hidden></button>
   <button class="user-btn" id="userBtn" type="button" aria-haspopup="menu" hidden>
     <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="7" r="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 17c.8-3.3 3.4-5 6.5-5s5.7 1.7 6.5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
     <span id="userName"></span>
@@ -52,6 +53,8 @@
     <div class="side-head">
       <h2><button class="list-btn" id="listBtn" type="button" aria-haspopup="menu"><span id="listName">Watchlist</span><span class="caret" aria-hidden="true">▾</span></button></h2>
       <span class="muted small" id="count"></span>
+      <button class="sort-btn hm-btn" id="rkBtn" type="button" aria-pressed="false" title="Ranking nach relativer Stärke" aria-label="Ranking nach relativer Stärke">🏆</button>
+      <button class="sort-btn hm-btn" id="hmBtn" type="button" aria-pressed="false" title="Heatmap der Liste" aria-label="Heatmap der Liste">▦</button>
       <button class="sort-btn" id="sortBtn" type="button" aria-haspopup="menu" title="Liste sortieren"></button>
     </div>
     <button class="pf-entry" id="pfBtn" type="button" aria-pressed="false" hidden></button>
@@ -123,10 +126,13 @@
       <div class="seg ranges" id="ranges" role="group" aria-label="Zeitraum"></div>
       <div class="stats" id="stats"></div>
       <div class="stats facts" id="facts" hidden></div>
+      <div class="cx" id="cx" hidden></div>
       <p class="muted small foot">Kurse von Yahoo Finance, je nach Börse bis zu 15 Min. verzögert. Kein Anlagerat.</p>
     </section>
 
     <section class="view pf" id="pf" aria-label="Depot-Übersicht" hidden></section>
+    <section class="view hm" id="hm" aria-label="Heatmap" hidden></section>
+    <section class="view pf" id="rk" aria-label="Ranking nach relativer Stärke" hidden></section>
   </main>
 </div>
 
@@ -169,6 +175,10 @@
 <script src="positions.js"></script>
 <script src="swing.js"></script>
 <script src="portfolio.js"></script>
+<script src="regime.js"></script>
+<script src="heatmap.js"></script>
+<script src="ranking.js"></script>
+<script src="cryptodash.js"></script>
 <script src="app.js"></script>
 <script src="osc.js"></script>
 <script src="draw.js"></script>

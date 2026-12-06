@@ -42,6 +42,7 @@ async function loadPortfolio(fresh) {
   pf.loading = false;
   renderPfEntry();
   if (pfOpen()) renderPortfolio();
+  if (typeof hmRefresh === "function" && hm.size === "value") hmRefresh(); // Heatmap nach Depotwert
 }
 
 // ---------- Knopf über der Liste
@@ -61,6 +62,8 @@ $("pfBtn").addEventListener("click", () => openPortfolio());
 function openPortfolio(fromHash) {
   $("empty").hidden = true;
   $("view").hidden = true;
+  if (typeof closeHeatmap === "function") closeHeatmap();
+  if (typeof closeRanking === "function") closeRanking();
   $("pf").hidden = false;
   document.querySelectorAll("#list .row.sel").forEach((r) => r.classList.remove("sel"));
   if (!fromHash) history.replaceState(null, "", "#depot");

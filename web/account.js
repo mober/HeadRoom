@@ -154,7 +154,7 @@ async function logout() {
   try { await api("api/logout", {}); } catch (e) {}
   // Einstellungen vom Gerät nehmen, damit der nächste Benutzer hier nicht die des vorigen erbt
   for (const k of SYNC_KEYS) { try { localStorage.removeItem(k); } catch (e) {} }
-  try { localStorage.removeItem("pfSnap"); } catch (e) {} // Depotwerte (portfolio.js) gehören nicht aufs nächste Konto
+  try { localStorage.removeItem("pfSnap"); localStorage.removeItem("rankSnap"); } catch (e) {} // Depotwerte (portfolio.js) und Ranking gehören nicht aufs nächste Konto
   try { sessionStorage.removeItem("prefsReload"); } catch (e) {}
   account.me = null;
   location.reload();
