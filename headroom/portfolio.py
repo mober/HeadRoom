@@ -5,8 +5,9 @@ zum Wechselkurs ihres Tages). Der Verlauf rechnet mit den heutigen Stückzahlen 
 nicht. Die Performance über 7 Tage, 1 Monat usw. ist also die Wertentwicklung des heutigen Depots.
 """
 
+import calendar
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from .fx import chart_in, pool, quotes
 from .market import CLASS_ORDER, UpstreamError, classify
@@ -19,6 +20,23 @@ DAY_SHIFT = 6 * 3600  # Tageskerzen beginnen je nach Börse zwischen 22 Uhr (Vor
 
 def day_of(t):
     return datetime.fromtimestamp(t + DAY_SHIFT, timezone.utc).strftime("%Y-%m-%d")
+
+
+def period_starts(today):
+    """Vergleichstage der Änderung je Position (wie die Performance-Kacheln): Schluss vor 7 Tagen bzw. 1 Monat."""
+    d = date.fromisoformat(today)
+    y, m = (d.year, d.month - 1) if d.month > 1 else (d.year - 1, 12)
+    month = date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
+    return {"1W": (d - timedelta(days=7)).isoformat(), "1M": month.isoformat()}
+
+
+def period_change(closes, start, px, qty):
+    """Änderung seit dem letzten Schlusskurs bis einschließlich start: {pct, abs}; None, wenn der Titel jünger ist."""
+    days = [d for d in closes if d <= start]
+    if not days:
+        return None
+    base = closes[max(days)]
+    return {"pct": (px / base - 1) * 100 if base else None, "abs": qty * (px - base)}
 
 
 def item_info(user):
@@ -58,6 +76,7 @@ def position_row(sym, p, data, info, q=None):
     cls, sub = (info.get("cls"), info.get("sub")) if info.get("cls") else classify(sym, data.get("type"))
     value = qty * px
     closes = {day_of(k[0]): k[4] for k in candles if k[0] >= time.time() - HISTORY_DAYS * 86400}
+    starts = period_starts(day_of(time.time()))
     return {
         "symbol": sym, "name": info.get("name") or data.get("name") or sym, "type": info.get("type") or data.get("type") or "",
         "cls": cls or "Sonstige", "sub": sub or "", "currency": orig,
@@ -65,6 +84,7 @@ def position_row(sym, p, data, info, q=None):
         "entry": p["price"], "entryCurrency": p.get("currency") or orig,  # Einstand je Stück, wie eingetragen
         "pnl": value - qty * cost, "pnlPct": (px / cost - 1) * 100 if cost else None,
         "changePct": chg, "dayChange": value - value / (1 + chg / 100) if chg is not None else None,
+        "perf": {k: period_change(closes, d, px, qty) for k, d in starts.items()},  # 7 Tage, 1 Monat
         "first": day_of(candles[0][0]) if candles else None,  # erster Kurs überhaupt (jünger als das Fenster?)
     }, closes
 

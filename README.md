@@ -191,7 +191,9 @@ bzw. `#depot`. Zeigt alle Positionen aus allen Listen zusammen, immer in Euro: G
 Gewinn/Verlust, heute; Performance über 1 Woche, 1/3/6 Monate, seit 1.1., 1/3/5 Jahre (Klick wählt den Ausschnitt im
 Chart des Depotwerts); Aufteilung nach Assetklasse, Aktien nach Sektor (Einordnung aus der Watchlist) und
 Handelswährung; Tabelle aller Positionen mit Einstand, sortierbar nach Kategorie (mit Zwischensummen), Wert, Name,
-heute und Gewinn/Verlust (Wahl gemerkt in `localStorage.pfSort`; Klick auf eine Zeile öffnet den Chart) **Export (CSV)** lädt die Positionen in
+Änderung und Gewinn/Verlust (Wahl gemerkt in `localStorage.pfSort`; Klick auf eine Zeile öffnet den Chart). Die Spalte
+Änderung zeigt wahlweise heute, 7 Tage oder 1 Monat in % und € (`localStorage.pfChg`; je Position `perf` vom Server:
+heutiger Kurs gegen den letzten Schluss vor 7 Tagen bzw. 1 Monat, Zwischensummen auf den Wert zu Beginn). **Export (CSV)** lädt die Positionen in
 dieser Reihenfolge mit Summenzeile herunter (`depot-JJJJ-MM-TT.csv`; Deutsch mit Semikolon und Dezimalkomma für Excel,
 Englisch mit Komma und Punkt; UTF-8 mit BOM). Server: `/api/portfolio` (`headroom/portfolio.py`):
 Kurs und Tagesänderung wie in der Liste (`quotes`), Verlauf aus den Tageskerzen in Euro (`chart_in`, 5 Jahre), Tage

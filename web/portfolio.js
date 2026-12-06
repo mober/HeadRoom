@@ -20,7 +20,7 @@ const PF_PERIODS = [
 const PF_CLASS_SLOT = { Aktien: 1, "ETFs & Fonds": 3, Crypto: 2, Rohstoffe: 4, Anleihen: 7, Devisen: 6, Futures: 5, Indizes: 8 };
 const PF_MAX_SLICES = 7; // Sektoren/Währungen: die größten 7, der Rest als „Sonstige“
 
-const pf = { data: store.get("pfSnap", null), loading: false, error: "", range: store.get("pfRange", "1J"), sort: store.get("pfSort", "cat"), chart: null, series: null, timer: null };
+const pf = { data: store.get("pfSnap", null), loading: false, error: "", range: store.get("pfRange", "1J"), sort: store.get("pfSort", "cat"), chg: store.get("pfChg", "1D"), chart: null, series: null, timer: null };
 const pfOpen = () => !$("pf").hidden;
 const eur = (v, d = 2) => (v == null ? "–" : v.toLocaleString(LOCALE, { style: "currency", currency: PF_CUR, minimumFractionDigits: d, maximumFractionDigits: d }));
 const signedEur = (v) => (v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "±") + eur(Math.abs(v)));
@@ -167,11 +167,7 @@ function renderPortfolio() {
       <table class="pf-legend">${sl.map((x) => `<tr><td><i class="pf-s${x.slot}"></i>${esc(name(x.k))}</td><td>${num(x.v / sum * 100, 1)}${L(" %", "%")}</td><td class="muted">${eur(x.v, 0)}</td></tr>`).join("")}</table></div>`;
   }).join("")}</div>`;
 
-  const table = `<div class="pf-table-head"><h2 class="pf-h">${L("Positionen", "Positions")}</h2>
-      <div class="seg" role="group" aria-label="${L("Positionen sortieren", "Sort positions")}">${PF_SORTS.map(([k, label]) =>
-        `<button type="button" data-pfsort="${k}" aria-pressed="${k === pf.sort}">${label}</button>`).join("")}</div>
-      <button type="button" class="btn small" data-pfexport title="${L("Positionen als CSV-Datei (Excel, Numbers, Google Sheets)", "Positions as a CSV file (Excel, Numbers, Google Sheets)")}">⤓ ${L("Export (CSV)", "Export (CSV)")}</button></div>
-    <div class="pf-table-wrap" id="pfTable">${tableHtml(d)}</div>`;
+  const table = `<div id="pfTableSec">${tableSecHtml(d)}</div>`;
 
   el.innerHTML = head + summary + perfHtml + alloc + table +
     (pf.error ? `<p class="small down">${L("Aktualisieren fehlgeschlagen", "Update failed")}: ${esc(pf.error)}</p>` : "") +
@@ -180,14 +176,31 @@ function renderPortfolio() {
   drawPfChart(hist);
 }
 
-// ---------- Positionstabelle: sortiert nach Kategorie (mit Zwischensummen), Wert, Name, heute oder Gewinn/Verlust
+// ---------- Positionstabelle: sortiert nach Kategorie (mit Zwischensummen), Wert, Name, Änderung oder Gewinn/Verlust.
+// Die Änderung zeigt wahlweise heute, 7 Tage oder 1 Monat (pf.chg); 7 Tage und 1 Monat rechnet der Server (perf).
+
+const PF_CHG = [["1D", L("Heute", "Today")], ["1W", L("7 Tage", "7 days")], ["1M", L("1 Monat", "1 month")]];
+const chgLabel = (k = pf.chg) => (PF_CHG.find((x) => x[0] === k) || PF_CHG[0])[1];
+// [Prozent, Euro] einer Position im Zeitraum k; [null, null], wenn unbekannt (z. B. Titel jünger als der Zeitraum)
+function chgOf(r, k = pf.chg) {
+  if (k === "1D") return [r.changePct, r.dayChange];
+  const p = r.perf?.[k];
+  return p ? [p.pct, p.abs] : [null, null];
+}
+// Summe mehrerer Positionen: Euro addiert, Prozent auf den Wert zu Beginn (nur Positionen mit bekannter Änderung)
+function chgSum(rows, k = pf.chg) {
+  const known = rows.map((r) => [r, chgOf(r, k)]).filter(([, c]) => c[1] != null);
+  if (!known.length) return [null, null];
+  const abs = known.reduce((s, [, c]) => s + c[1], 0), base = known.reduce((s, [r]) => s + r.value, 0) - abs;
+  return [base ? abs / base * 100 : null, abs];
+}
 
 const PF_SORTS = [["cat", L("Kategorie", "Category")], ["value", L("Wert", "Value")], ["name", L("Name", "Name")],
-  ["day", L("Heute", "Today")], ["pnl", L("Gewinn/Verlust", "Gain/loss")]];
+  ["day", null], ["pnl", L("Gewinn/Verlust", "Gain/loss")]]; // day: Beschriftung = gewählter Zeitraum
 const PF_SORT_FN = {
   value: (a, b) => b.value - a.value,
   name: (a, b) => dsym(a.symbol).localeCompare(dsym(b.symbol), LOCALE),
-  day: (a, b) => (b.changePct ?? -Infinity) - (a.changePct ?? -Infinity),
+  day: (a, b) => (chgOf(b)[0] ?? -Infinity) - (chgOf(a)[0] ?? -Infinity),
   pnl: (a, b) => (b.pnlPct ?? -Infinity) - (a.pnlPct ?? -Infinity),
 };
 
@@ -197,19 +210,27 @@ function posRowHtml(r) {
     <td>${fmtQty(r.qty)}</td>
     <td>${eur(r.cost, decimals(r.cost, r.type))}${r.entryCurrency && r.entryCurrency !== PF_CUR ? ` <span class="muted small">(${price(r.entry, r.type)} ${esc(r.entryCurrency)})</span>` : ""}<div class="muted small">${eur(r.costValue)}</div></td>
     <td>${eur(r.price, decimals(r.price, r.type))}</td><td><b>${eur(r.value)}</b></td><td>${num(r.weight, 1)}${L(" %", "%")}</td>
-    <td class="${tone(r.changePct)}">${pct(r.changePct)}</td>
+    ${chgCell(chgOf(r))}
     <td class="${tone(r.pnl)}">${signedEur(r.pnl)}<div class="small">${pct(r.pnlPct)}</div></td></tr>`;
 }
 // Zwischensumme einer Kategorie (Farbe wie in der Aufteilung)
 function catRowHtml(cls, rows) {
   const sum = (k) => rows.reduce((s, r) => s + (r[k] || 0), 0);
   const value = sum("value"), cost = sum("costValue"), pnl = value - cost;
-  const day = rows.filter((r) => r.dayChange != null), dayAbs = day.reduce((s, r) => s + r.dayChange, 0);
-  const dayBase = day.reduce((s, r) => s + r.value, 0) - dayAbs;
   return `<tr class="pf-cat"><td><i class="pf-s${PF_CLASS_SLOT[cls] || 0}"></i>${esc(grp(cls))} <span class="muted">${rows.length}</span></td>
     <td></td><td class="muted">${eur(cost)}</td><td></td><td>${eur(value)}</td><td>${num(sum("weight"), 1)}${L(" %", "%")}</td>
-    <td class="${tone(dayAbs)}">${day.length && dayBase ? pct(dayAbs / dayBase * 100) : "–"}</td>
+    ${chgCell(chgSum(rows))}
     <td class="${tone(pnl)}">${signedEur(pnl)}<div class="small">${pct(cost ? (value / cost - 1) * 100 : null)}</div></td></tr>`;
+}
+const chgCell = ([p, abs]) => `<td class="${tone(abs ?? p)}">${pct(p)}${abs != null ? `<div class="small">${signedEur(abs)}</div>` : ""}</td>`;
+function tableSecHtml(d) {
+  const seg = (label, attr, items, cur) => `<div class="seg" role="group" aria-label="${label}">${items.map(([k, t]) =>
+    `<button type="button" ${attr}="${k}" aria-pressed="${k === cur}">${t ?? chgLabel()}</button>`).join("")}</div>`;
+  return `<div class="pf-table-head"><h2 class="pf-h">${L("Positionen", "Positions")}</h2>
+      ${seg(L("Änderung im Zeitraum", "Change over"), "data-pfchg", PF_CHG, pf.chg)}
+      ${seg(L("Positionen sortieren", "Sort positions"), "data-pfsort", PF_SORTS, pf.sort)}
+      <button type="button" class="btn small" data-pfexport title="${L("Positionen als CSV-Datei (Excel, Numbers, Google Sheets)", "Positions as a CSV file (Excel, Numbers, Google Sheets)")}">⤓ ${L("Export (CSV)", "Export (CSV)")}</button></div>
+    <div class="pf-table-wrap" id="pfTable">${tableHtml(d)}</div>`;
 }
 function tableHtml(d) {
   let body;
@@ -220,7 +241,7 @@ function tableHtml(d) {
       .map(([cls, rows]) => catRowHtml(cls, rows) + rows.sort(PF_SORT_FN.value).map(posRowHtml).join("")).join("");
   } else body = [...d.positions].sort(PF_SORT_FN[pf.sort] || PF_SORT_FN.value).map(posRowHtml).join("");
   return `<table class="pf-table">
-    <thead><tr><th>${L("Titel", "Symbol")}</th><th>${L("Stück", "Qty")}</th><th>${L("Einstand", "Cost")}</th><th>${L("Kurs", "Price")}</th><th>${L("Wert", "Value")}</th><th>${L("Anteil", "Weight")}</th><th>${L("Heute", "Today")}</th><th>${L("Gewinn/Verlust", "Gain/loss")}</th></tr></thead>
+    <thead><tr><th>${L("Titel", "Symbol")}</th><th>${L("Stück", "Qty")}</th><th>${L("Einstand", "Cost")}</th><th>${L("Kurs", "Price")}</th><th>${L("Wert", "Value")}</th><th>${L("Anteil", "Weight")}</th><th>${chgLabel()}</th><th>${L("Gewinn/Verlust", "Gain/loss")}</th></tr></thead>
     <tbody>${body}
     ${d.missing.map((m) => `<tr data-pfsym="${esc(m.symbol)}" tabindex="0"><td><b>${esc(dsym(m.symbol))}</b> <span class="muted">${esc(m.name)}</span></td><td colspan="7" class="down small">${L("Kein Kurs", "No price")}: ${esc(m.error)}</td></tr>`).join("")}
     </tbody></table>`;
@@ -236,6 +257,13 @@ function bindPf() {
       store.set("pfSort", pf.sort);
       $("pf").querySelectorAll("[data-pfsort]").forEach((b) => b.setAttribute("aria-pressed", b === so));
       $("pfTable").innerHTML = tableHtml(pf.data); // nur die Tabelle – der Chart bleibt, wie er ist
+      return;
+    }
+    const c = e.target.closest("[data-pfchg]");
+    if (c) {
+      pf.chg = c.dataset.pfchg;
+      store.set("pfChg", pf.chg);
+      $("pfTableSec").innerHTML = tableSecHtml(pf.data); // Spalte, Zwischensummen und Sortier-Knopf heißen wie der Zeitraum
       return;
     }
     const r = e.target.closest("[data-pfrange]");
@@ -316,16 +344,16 @@ function exportPortfolio() {
   const head = [L("Symbol", "Symbol"), L("Name", "Name"), L("Kategorie", "Category"), L("Sektor", "Sector"), L("Handelswährung", "Trading currency"),
     L("Stück", "Quantity"), L("Einstand je Stück (eingetragen)", "Cost per share (as entered)"), L("Währung Einstand", "Cost currency"),
     L("Einstand je Stück EUR", "Cost per share EUR"), L("Einstand gesamt EUR", "Total cost EUR"), L("Kurs EUR", "Price EUR"), L("Wert EUR", "Value EUR"),
-    L("Anteil %", "Weight %"), L("Heute %", "Today %"), L("Heute EUR", "Today EUR"), L("Gewinn/Verlust EUR", "Gain/loss EUR"), L("Gewinn/Verlust %", "Gain/loss %")];
+    L("Anteil %", "Weight %"), ...PF_CHG.flatMap(([k, t]) => [`${t} %`, `${t} EUR`]), L("Gewinn/Verlust EUR", "Gain/loss EUR"), L("Gewinn/Verlust %", "Gain/loss %")];
   const sorted = pf.sort === "cat"
     ? [...d.positions].sort((a, b) => catValue(d, b.cls) - catValue(d, a.cls) || a.cls.localeCompare(b.cls) || b.value - a.value)
     : [...d.positions].sort(PF_SORT_FN[pf.sort] || PF_SORT_FN.value);
   const rows = sorted.map((r) => [dsym(r.symbol), r.name, grp(r.cls), r.sub ? grp(r.sub) : "", r.currency, n(r.qty),
     n(r.entry), r.entryCurrency || "", n(r.cost), n(r.costValue, 2), n(r.price), n(r.value, 2), n(r.weight, 2),
-    n(r.changePct, 2), n(r.dayChange, 2), n(r.pnl, 2), n(r.pnlPct, 2)]);
+    ...PF_CHG.flatMap(([k]) => chgOf(r, k).map((v) => n(v, 2))), n(r.pnl, 2), n(r.pnlPct, 2)]);
   rows.push([L("Summe", "Total"), "", "", "", PF_CUR, "", "", "", "", n(d.cost, 2), "", n(d.total, 2), n(100, 2),
-    n(d.dayChangePct, 2), n(d.dayChange, 2), n(d.pnl, 2), n(d.pnlPct, 2)]);
-  for (const m of d.missing) rows.push([dsym(m.symbol), m.name, "", "", "", "", "", "", "", "", "", "", "", "", "", "", L("Kein Kurs: ", "No price: ") + m.error]);
+    n(d.dayChangePct, 2), n(d.dayChange, 2), ...PF_CHG.slice(1).flatMap(([k]) => chgSum(d.positions, k).map((v) => n(v, 2))), n(d.pnl, 2), n(d.pnlPct, 2)]);
+  for (const m of d.missing) rows.push([dsym(m.symbol), m.name, "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", L("Kein Kurs: ", "No price: ") + m.error]);
   const csv = "\ufeff" + [head, ...rows].map((r) => r.map(cell).join(sep)).join("\r\n") + "\r\n"; // BOM: Excel erkennt UTF-8 (€, Umlaute)
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));

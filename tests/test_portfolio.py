@@ -90,6 +90,19 @@ class PortfolioTest(unittest.TestCase):
         self.assertEqual(vals, [10 * 40 + 2 * 90, 10 * 50 + 2 * 90, 800])
         self.assertEqual(d["fullFrom"], d["history"][1][0])
 
+    def test_period_change_per_position(self):
+        # „heute“ = Tag 3; Kerzen an Tag 0–2 (AAPL 40, 50, 60) bzw. Tag 1–2 (BTC 90, 100)
+        with mock.patch.object(portfolio, "period_starts", return_value={"1W": portfolio.day_of(T0 + DAY), "1M": portfolio.day_of(T0 - DAY)}):
+            rows = {r["symbol"]: r for r in portfolio.portfolio(U)["positions"]}
+        self.assertAlmostEqual(rows["AAPL"]["perf"]["1W"]["pct"], 20.0)  # 50 → 60
+        self.assertAlmostEqual(rows["AAPL"]["perf"]["1W"]["abs"], 10 * 10)
+        self.assertAlmostEqual(rows["BTC-EUR"]["perf"]["1W"]["pct"], (100 / 90 - 1) * 100)
+        self.assertIsNone(rows["AAPL"]["perf"]["1M"])  # Verlauf reicht nicht so weit zurück
+
+    def test_period_starts(self):
+        self.assertEqual(portfolio.period_starts("2026-03-31"), {"1W": "2026-03-24", "1M": "2026-02-28"})
+        self.assertEqual(portfolio.period_starts("2026-01-15"), {"1W": "2026-01-08", "1M": "2025-12-15"})
+
     def test_list_quote_wins(self):
         with mock.patch.object(portfolio, "quotes", lambda s, c: {"quotes": [
                 {"symbol": "AAPL", "currency": "EUR", "origCurrency": "USD", "fx": 0.4, "price": 70.0, "changePct": -1.0}]}):
