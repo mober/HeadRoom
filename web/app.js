@@ -77,13 +77,7 @@ async function start() {
   startRegime(); // Marktampel (regime.js)
   startCrypto(); // Daten aus dem Crypto-Dashboard (cryptodash.js)
   loadPositions(); // Einstandskurse (positions.js)
-  const m = location.hash.match(/s=([^&]+)/);
-  const sym = m ? decodeURIComponent(m[1]) : null;
-  if (location.hash === "#depot") openPortfolio(true);
-  else if (location.hash === "#heatmap") openHeatmap(true);
-  else if (location.hash === "#ranking") openRanking(true);
-  else if (sym) openSymbol(favOf(sym) || { symbol: sym, name: sym }, true);
-  else if (state.favs.length && !isMobile()) openSymbol(state.favs[0]);
+  if (!routeFromHash() && state.favs.length && !isMobile()) openSymbol(state.favs[0]); // views.js
   refreshQuotes();
   setInterval(() => refreshQuotes(settings.cur, true), 60_000);
   scheduleLive(5_000);

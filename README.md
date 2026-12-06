@@ -156,7 +156,9 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
   Chart-Standard, Sortierung …) liegen weiter im localStorage, `web/account.js` gleicht sie nach dem Login mit
   `/api/me/prefs` ab (Server gewinnt, Änderungen alle 2 s zurück; Liste `SYNC_KEYS`) und löscht sie beim Abmelden vom Gerät.
 - `web/index.html`, `web/style.css` – Oberfläche ohne Build-Schritt. Skripte (klassisch, teilen sich den globalen Bereich, Reihenfolge in `index.html`):
-  `util.js` (Hilfen, api, Menü), `state.js` (Einstellungen, Zustand), `list.js` (Favoritenliste, Kurse), `search.js` (Suche, Tasten),
+  `util.js` (Hilfen, api, Menü), `state.js` (Einstellungen, Zustand), `views.js` (Ansichten im Hauptbereich: Chart, Depot, Heatmap, Ranking – genau eine
+  sichtbar; neue Ansicht = Element in `index.html` + `registerView(name, {el, hash, btn, onShow, onHide})`, öffnen mit
+  `showView(name)`, Adresse beim Laden über `routeFromHash()`), `list.js` (Favoritenliste, Kurse), `search.js` (Suche, Tasten),
   `indicators.js` (MA, Bollinger), `chart.js` (Chart, Legende), `detail.js` (Kopf, Kacheln, openSymbol), `live.js` (Live-Kurs), `app.js` (Theme, Start); `web/osc.js` – RSI 14 und MACD 12/26/9
   als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/portfolio.js` – Depot-Übersicht; `web/regime.js` – Marktampel; `web/heatmap.js` – Heatmap; `web/ranking.js` – Ranking nach relativer Stärke; `web/cryptodash.js` – Crypto-Lage; `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
 

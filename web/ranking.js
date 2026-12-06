@@ -15,7 +15,7 @@ const RK_COLS = [ // Schlüssel, Überschrift, Wert – Score vorn (auf dem Hand
 const RK_TTL = 30 * 60_000; // Tageskerzen: alle 30 Min. reicht
 
 const rk = { data: store.get("rankSnap", null), loading: false, error: "", failedAt: 0, filter: "Alle", sort: store.get("rkSort", "score"), timer: null };
-const rkOpen = () => !$("rk").hidden;
+const rkOpen = () => viewOpen("ranking");
 const rkKey = () => [settings.cur, ...state.favs.map((f) => f.symbol).sort()].join(",");
 const rkRow = (sym) => rk.data?.results.find((x) => x.symbol === sym) || null; // auch der alte Stand, bis der neue da ist
 const rkScore = (sym) => rkRow(sym)?.score ?? null;
@@ -38,30 +38,19 @@ async function loadRanking(force) {
   if (state.sort === "momentum") renderList();
 }
 
-// ---------- Öffnen/Schließen (wie Depot und Heatmap)
+// ---------- Ansicht (views.js): beim Öffnen laden (falls alt), alle 30 Min. aktualisieren
 
-function openRanking(fromHash) {
-  $("empty").hidden = true;
-  $("view").hidden = true;
-  if (typeof closePortfolio === "function") closePortfolio();
-  if (typeof closeHeatmap === "function") closeHeatmap();
-  $("rk").hidden = false;
-  document.querySelectorAll("#list .row.sel").forEach((r) => r.classList.remove("sel"));
-  if (!fromHash) history.replaceState(null, "", "#ranking");
-  if (isMobile()) { document.body.classList.add("show-main"); $("main").scrollTop = 0; }
-  $("rkBtn").setAttribute("aria-pressed", "true");
-  renderRanking();
-  loadRanking();
-  clearInterval(rk.timer);
-  rk.timer = setInterval(() => { if (rkOpen() && !document.hidden) loadRanking(); }, RK_TTL);
-}
-function closeRanking() {
-  if ($("rk").hidden) return;
-  $("rk").hidden = true;
-  clearInterval(rk.timer);
-  $("rkBtn").setAttribute("aria-pressed", "false");
-}
-$("rkBtn").addEventListener("click", () => (rkOpen() ? null : openRanking()));
+registerView("ranking", {
+  el: "rk", hash: "#ranking", btn: "rkBtn",
+  onShow() {
+    renderRanking();
+    loadRanking();
+    clearInterval(rk.timer);
+    rk.timer = setInterval(() => { if (rkOpen() && !document.hidden) loadRanking(); }, RK_TTL);
+  },
+  onHide() { clearInterval(rk.timer); rk.timer = null; },
+});
+$("rkBtn").addEventListener("click", () => showView("ranking"));
 // Andere Liste oder Währung (aus renderList): neu laden, sobald die Ansicht offen ist oder die Liste danach sortiert
 function rkListChanged() {
   if (rkOpen() || state.sort === "momentum") loadRanking(); // lädt nur, wenn Liste/Währung anders oder Stand alt
@@ -115,14 +104,13 @@ function rankTableHtml() {
 
 function bindRanking() {
   const el = $("rk");
-  $("rkBack").onclick = () => document.body.classList.remove("show-main");
   el.onclick = (e) => {
     const f = e.target.closest("[data-rkfilter]");
     if (f) { rk.filter = f.dataset.rkfilter; return renderRanking(); }
     const s = e.target.closest("[data-rksort]");
     if (s) { rk.sort = s.dataset.rksort; store.set("rkSort", rk.sort); return renderRanking(); }
     const row = e.target.closest("[data-rksym]");
-    if (row) { const sym = row.dataset.rksym; closeRanking(); openSymbol(favOf(sym) || { symbol: sym, name: sym }); }
+    if (row) { const sym = row.dataset.rksym; openSymbol(favOf(sym) || { symbol: sym, name: sym }); }
   };
   el.onkeydown = (e) => { if (e.key === "Enter" && e.target.matches("[data-rksym]")) e.target.click(); };
 }

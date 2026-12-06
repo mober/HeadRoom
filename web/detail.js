@@ -234,11 +234,7 @@ $("vStar").addEventListener("click", () => {
 function openSymbol(item, fromHash) {
   if (!item) return;
   state.current = { ...item };
-  $("empty").hidden = true;
-  if (typeof closePortfolio === "function") closePortfolio();
-  if (typeof closeHeatmap === "function") closeHeatmap();
-  if (typeof closeRanking === "function") closeRanking();
-  $("view").hidden = false;
+  showView("detail", { fromHash }); // views.js: andere Ansicht schließen, auf dem Handy nach vorn
   if (!chart) initChart();
   renderToolbar();
   chartData = null;
@@ -255,10 +251,8 @@ function openSymbol(item, fromHash) {
   if (typeof drawSymbol === "function") drawSymbol(item.symbol);
   if (typeof renderCryptoPanel === "function") renderCryptoPanel(); // Crypto-Lage (cryptodash.js)
   if (!fromHash) history.replaceState(null, "", "#s=" + encodeURIComponent(item.symbol));
-  if (isMobile()) { document.body.classList.add("show-main"); $("main").scrollTop = 0; }
 }
-
-$("back").addEventListener("click", () => document.body.classList.remove("show-main"));
+registerView("detail", { el: "view" }); // Chart eines Titels; Adresse #s=… setzt openSymbol
 
 // Watchlist ein-/ausblenden (nur breite Ansicht) – mehr Platz für den Chart, Wahl wird gemerkt
 function setSideHidden(hide) {

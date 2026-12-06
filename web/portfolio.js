@@ -21,7 +21,7 @@ const PF_CLASS_SLOT = { Aktien: 1, "ETFs & Fonds": 3, Crypto: 2, Rohstoffe: 4, A
 const PF_MAX_SLICES = 7; // Sektoren/Währungen: die größten 7, der Rest als „Sonstige“
 
 const pf = { data: store.get("pfSnap", null), loading: false, error: "", range: store.get("pfRange", "1J"), sort: store.get("pfSort", "cat"), chg: store.get("pfChg", "1D"), chart: null, series: null, timer: null };
-const pfOpen = () => !$("pf").hidden;
+const pfOpen = () => viewOpen("portfolio");
 const eur = (v, d = 2) => (v == null ? "–" : v.toLocaleString(LOCALE, { style: "currency", currency: PF_CUR, minimumFractionDigits: d, maximumFractionDigits: d }));
 const signedEur = (v) => (v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "±") + eur(Math.abs(v)));
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -55,29 +55,21 @@ function renderPfEntry() {
   b.innerHTML = `<span>💼 ${L("Depot", "Portfolio")} <span class="muted">· ${n} ${n === 1 ? L("Position", "position") : L("Positionen", "positions")}</span></span><span class="pf-sum">${val}</span>`;
   b.setAttribute("aria-pressed", pfOpen());
 }
-$("pfBtn").addEventListener("click", () => openPortfolio());
+$("pfBtn").addEventListener("click", () => showView("portfolio"));
 
-// ---------- Ansicht öffnen/schließen
+// ---------- Ansicht (views.js): beim Öffnen laden und jede Minute aktualisieren, beim Schließen den Takt stoppen
 
-function openPortfolio(fromHash) {
-  $("empty").hidden = true;
-  $("view").hidden = true;
-  if (typeof closeHeatmap === "function") closeHeatmap();
-  if (typeof closeRanking === "function") closeRanking();
-  $("pf").hidden = false;
-  document.querySelectorAll("#list .row.sel").forEach((r) => r.classList.remove("sel"));
-  if (!fromHash) history.replaceState(null, "", "#depot");
-  if (isMobile()) { document.body.classList.add("show-main"); $("main").scrollTop = 0; }
-  renderPfEntry();
-  renderPortfolio();
-  loadPortfolio(!!pf.data);
-  clearInterval(pf.timer);
-  pf.timer = setInterval(() => { if (pfOpen() && !document.hidden) loadPortfolio(true); }, 60_000);
-}
-// Aus openSymbol (detail.js): Detailansicht ersetzt die Übersicht
-function closePortfolio() {
-  if (!$("pf").hidden) { $("pf").hidden = true; clearInterval(pf.timer); renderPfEntry(); }
-}
+registerView("portfolio", {
+  el: "pf", hash: "#depot", btn: "pfBtn",
+  onShow() {
+    renderPfEntry();
+    renderPortfolio();
+    loadPortfolio(!!pf.data);
+    clearInterval(pf.timer);
+    pf.timer = setInterval(() => { if (pfOpen() && !document.hidden) loadPortfolio(true); }, 60_000);
+  },
+  onHide() { clearInterval(pf.timer); pf.timer = null; },
+});
 
 // ---------- Rechnen
 
@@ -251,7 +243,6 @@ function tableHtml(d) {
 }
 
 function bindPf() {
-  $("pfBack").onclick = () => document.body.classList.remove("show-main");
   $("pf").onclick = (e) => {
     if (e.target.closest("[data-pfexport]")) return exportPortfolio();
     const so = e.target.closest("[data-pfsort]");

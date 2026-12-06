@@ -12,29 +12,18 @@ const HM_STEPS = 3; // je Richtung, plus neutral → 7 Stufen
 const HM_HEAD = 18; // Höhe der Gruppenüberschrift in px
 
 const hm = { period: store.get("hmPeriod", "1D"), size: store.get("hmSize", "equal") };
-const hmOpen = () => !$("hm").hidden;
+const hmOpen = () => viewOpen("heatmap");
 
-// ---------- Öffnen/Schließen (wie die Depot-Übersicht)
+// ---------- Ansicht (views.js)
 
-function openHeatmap(fromHash) {
-  $("empty").hidden = true;
-  $("view").hidden = true;
-  if (typeof closePortfolio === "function") closePortfolio();
-  if (typeof closeRanking === "function") closeRanking();
-  $("hm").hidden = false;
-  document.querySelectorAll("#list .row.sel").forEach((r) => r.classList.remove("sel"));
-  if (!fromHash) history.replaceState(null, "", "#heatmap");
-  if (isMobile()) { document.body.classList.add("show-main"); $("main").scrollTop = 0; }
-  $("hmBtn").setAttribute("aria-pressed", "true");
-  if (hm.size === "value" && !pf.data) loadPortfolio();
-  renderHeatmap();
-}
-function closeHeatmap() {
-  if ($("hm").hidden) return;
-  $("hm").hidden = true;
-  $("hmBtn").setAttribute("aria-pressed", "false");
-}
-$("hmBtn").addEventListener("click", () => (hmOpen() ? null : openHeatmap()));
+registerView("heatmap", {
+  el: "hm", hash: "#heatmap", btn: "hmBtn",
+  onShow() {
+    if (hm.size === "value" && !pf.data) loadPortfolio();
+    renderHeatmap();
+  },
+});
+$("hmBtn").addEventListener("click", () => showView("heatmap"));
 // Neue Kurse, andere Liste, Depot geladen → neu zeichnen (aus renderList bzw. loadPortfolio)
 function hmRefresh() { if (hmOpen()) renderHeatmap(); }
 
@@ -121,7 +110,6 @@ function renderHeatmap() {
     el.querySelector(".view-head").remove(); // Kopf und Leiste ersetzen, Karte bleibt (kein Flackern)
     el.querySelector(".hm-bar").remove();
     el.insertAdjacentHTML("afterbegin", head);
-    $("hmBack").onclick = () => document.body.classList.remove("show-main");
   }
   drawHeatmap();
 }
@@ -172,7 +160,6 @@ function drawHeatmap() {
 
 function bindHeatmap() {
   const el = $("hm");
-  $("hmBack").onclick = () => document.body.classList.remove("show-main");
   el.onclick = (e) => {
     const p = e.target.closest("[data-hmperiod]"), s = e.target.closest("[data-hmsize]");
     if (p) { hm.period = p.dataset.hmperiod; store.set("hmPeriod", hm.period); return renderHeatmap(); }
@@ -182,7 +169,7 @@ function bindHeatmap() {
       return renderHeatmap();
     }
     const t = e.target.closest("[data-hmsym]");
-    if (t) { const f = favOf(t.dataset.hmsym); closeHeatmap(); openSymbol(f || { symbol: t.dataset.hmsym, name: t.dataset.hmsym }); }
+    if (t) { const f = favOf(t.dataset.hmsym); openSymbol(f || { symbol: t.dataset.hmsym, name: t.dataset.hmsym }); }
   };
   // Tooltip: Name, Kurs und alle drei Zeiträume
   const tip = $("hmTip");
