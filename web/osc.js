@@ -128,6 +128,9 @@ function clearOscSeries(o) {
 }
 
 // Fenster ein-/ausblenden und Reihen neu aufbauen (bei jedem buildSeries in chart.js)
+on("series", () => buildOsc());
+on("live", () => updateOscData());
+on("crosshair", (idx) => oscLegend(idx));
 function buildOsc() {
   if (!chart) return;
   initOsc();

@@ -124,6 +124,7 @@ function showOffline() {
   addEventListener("online", () => location.reload(), { once: true });
 }
 
+on("unauthorized", () => showLogin()); // api() in util.js
 function showLogin() {
   if (!$("login").hidden) return;
   $("login").hidden = false;

@@ -14,7 +14,7 @@ from unittest import mock
 
 os.environ.setdefault("WATCHLIST_DATA", tempfile.mkdtemp(prefix="headroom-test-auth-"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from headroom import api, auth, storage
+from headroom import api, auth, routes, storage
 
 
 class QuietHandler(api.Handler):
@@ -309,13 +309,12 @@ class UserAdminTest(unittest.TestCase):
 
 
 class HttpAccessTest(unittest.TestCase):
-    """Zugangsprüfung über echtes HTTP. Die Endpunkte werden aus headroom/api.py gelesen, damit auch neue Endpunkte
-    automatisch geprüft werden."""
+    """Zugangsprüfung über echtes HTTP. Die Endpunkte kommen aus den Tabellen in headroom/routes.py (plus me, login,
+    logout aus api.py), damit auch neue Endpunkte automatisch geprüft werden."""
 
     @classmethod
     def setUpClass(cls):
-        with open(api.__file__, encoding="utf-8") as f:
-            cls.paths = sorted(set(re.findall(r'url\.path == "(/api/[^"]+)"', f.read())))
+        cls.paths = sorted(set(routes.GET) | set(routes.POST) | {"/api/me", "/api/login", "/api/logout"})
         cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
@@ -342,7 +341,7 @@ class HttpAccessTest(unittest.TestCase):
         return r.status, (json.loads(raw) if r.getheader("Content-Type", "").startswith("application/json") else raw), r
 
     def test_found_endpoints(self):
-        self.assertGreaterEqual(len(self.paths), 15)  # Regex passt noch zum Code
+        self.assertGreaterEqual(len(self.paths), 20)
         for p in ("/api/favorites", "/api/users", "/api/import", "/api/alerts"):
             self.assertIn(p, self.paths)
 

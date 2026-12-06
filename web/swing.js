@@ -31,6 +31,7 @@ const scanState = { map: {}, at: 0, key: "", busy: false };
 
 // ---------------------------------------------------------------- Scanner
 
+on("quotes", () => loadScan());
 async function loadScan(force) {
   const syms = state.favs.map((f) => f.symbol), key = syms.join(",");
   if (!syms.length || scanState.busy || (!force && key === scanState.key && Date.now() - scanState.at < 10 * 60_000)) return;
@@ -76,6 +77,8 @@ function suggestLevels(entry, side = "long") {
 
 // ---------------------------------------------------------------- Zeile unter dem Titel
 
+on("head", () => renderSwingHead());
+on("daily", () => renderSwingHead());
 function renderSwingHead() {
   const cur = state.current, el = $("vSwing");
   if (!cur || !el) return;
@@ -192,7 +195,7 @@ async function openPlanner(anchor) {
   form.addEventListener("input", update);
   form.onsubmit = (ev) => ev.preventDefault();
   btn.onclick = () => {
-    if (typeof addPositionDrawing === "function") addPositionDrawing(val("entry"), val("target"), val("stop")); // draw.js
+    addPositionDrawing(val("entry"), val("target"), val("stop")); // draw.js
     closeMenu();
     toast(side === "short" ? L("Short-Position im Chart eingezeichnet", "Short position drawn on the chart")
       : L("Long-Position im Chart eingezeichnet", "Long position drawn on the chart"));

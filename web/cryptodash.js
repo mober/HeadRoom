@@ -37,6 +37,7 @@ function liqBar(x) {
     <div class="small"><span class="down">${num(lp, 0)}${L(" %", "%")} Long</span> · <span class="up">${num(100 - lp, 0)}${L(" %", "%")} Short</span></div>`;
 }
 
+on("symbol", () => renderCryptoPanel());
 function renderCryptoPanel() {
   const el = $("cx"), cur = state.current;
   if (!el) return;

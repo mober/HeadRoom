@@ -10,8 +10,8 @@ Kurse wie im Chart (chart_in): in der angezeigten Währung, jede Kerze zum Wechs
 import time
 
 from .fx import chart_in, pool
-from .market import UpstreamError
 from .scan import sma
+from .yahoo import UpstreamError
 
 PERIODS = {"1M": 30, "3M": 91, "6M": 182, "12M": 365}  # Kalendertage
 SCORE_FROM = ("3M", "6M", "12M")

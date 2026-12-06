@@ -9,8 +9,9 @@ Grundlage sind dieselben Tageskerzen wie im Chart (Originalwährung, letzte Kerz
 import time
 
 from .fx import pool
-from .market import UpstreamError, chart
+from .market import chart
 from .scan import sma
+from .yahoo import UpstreamError
 
 MA_DAYS = 200
 TREND = [  # (Symbol, Name)

@@ -5,7 +5,9 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from .market import UpstreamError, chart, currency_of, fresh_only, fundamentals, live, quote, spark, wants_fresh
+from .cache import fresh_only, wants_fresh
+from .market import chart, currency_of, fundamentals, live, quote, spark
+from .yahoo import UpstreamError
 
 # ---------------------------------------------------------------- Währungsumrechnung
 

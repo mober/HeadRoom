@@ -7,8 +7,8 @@ import secrets
 import threading
 import time
 
+from .assets import CLASS_ORDER, classify
 from .config import DATA
-from .market import CLASS_ORDER, classify
 from .storage import SYMBOL_RE, clean_text, read_json, user_dir, write_json
 
 # ---------------------------------------------------------------- Daten je Benutzer

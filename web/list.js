@@ -1,118 +1,7 @@
 "use strict";
-// Favoritenliste links: laden, rendern, Gruppen, Sortieren, Drag & Drop, Menü je Zeile und Kurse (alle 60 s).
+// Favoritenliste links: Gruppen, Zeilen, Sortieren, Drag & Drop. Laden/Ändern der Favoriten und mehrere Listen:
+// lists.js; Menü je Zeile: list-menu.js; Kurse (alle 60 s): quotes.js.
 // Favoriten liegen je Benutzer auf dem Server (data/users/<name>/favorites.json); neue Benutzer starten mit der Startliste.
-
-const favApi = (body) => api("api/favorites", { list: state.listId, ...body }); // Titel-Aktionen gelten für die aktive Liste
-
-async function loadFavs() {
-  setFavs(await api("api/favorites"));
-}
-async function resetFavsToTemplate() {
-  setFavs(await favApi({ action: "reset" }));
-  state.quotes = {};
-  refreshQuotes();
-}
-function setFavs(d) {
-  state.lists = d.lists;
-  state.classOrder = d.classOrder;
-  if (!activeList()) state.listId = state.lists[0].id; // gelöscht oder auf diesem Gerät noch keine gewählt
-  store.set("activeList", state.listId);
-  state.favs = activeList().items;
-  renderListHead();
-  renderList();
-  renderStarters();
-  syncStars();
-}
-
-async function addFav(item) {
-  try {
-    setFavs(await favApi({ action: "add", ...item }));
-    toast(L(`${item.name || item.symbol} zu „${listName()}“ hinzugefügt`, `${item.name || item.symbol} added to “${listName()}”`));
-    refreshQuotes();
-  } catch (e) { toast(L("Speichern fehlgeschlagen: ", "Could not save: ") + e.message); }
-}
-async function removeFav(sym) {
-  const name = favOf(sym)?.name || sym;
-  try {
-    setFavs(await favApi({ action: "remove", symbol: sym }));
-    toast(L(`${name} aus „${listName()}“ entfernt`, `${name} removed from “${listName()}”`));
-  } catch (e) { toast(L("Entfernen fehlgeschlagen: ", "Could not remove: ") + e.message); }
-}
-function toggleFav(item) { return isFav(item.symbol) ? removeFav(item.symbol) : addFav(item); }
-
-// ---------- Mehrere Listen: Auswahl über der Liste („Depot ▾“), anlegen, umbenennen, sortieren, löschen
-
-function renderListHead() {
-  $("listName").textContent = listName();
-  $("listBtn").title = L("Liste wechseln oder verwalten", "Switch or manage lists");
-}
-
-function switchList(id) {
-  if (id === state.listId) return;
-  state.listId = id;
-  setFavs({ lists: state.lists, classOrder: state.classOrder });
-  refreshQuotes(); // Kurse nur der aktiven Liste laden
-  $("list").scrollTop = 0;
-}
-
-async function listAction(body, okMsg) {
-  try {
-    const d = await api("api/favorites", body);
-    if (d.created) state.listId = d.created; // neue Liste gleich öffnen
-    setFavs(d);
-    refreshQuotes();
-    if (okMsg) toast(okMsg);
-  } catch (err) { toast(err.message); }
-}
-
-function openListMenu() {
-  const m = $("menu"), many = state.lists.length > 1, i = state.lists.indexOf(activeList());
-  m.innerHTML = state.lists.map((l) =>
-    `<button type="button" role="menuitemradio" data-list="${esc(l.id)}" aria-checked="${l.id === state.listId}">${esc(l.name)}<span class="n">${l.items.length}</span></button>`).join("") +
-    `<hr><button type="button" data-lact="new">＋ ${L("Neue Liste …", "New list …")}</button>
-    <button type="button" data-lact="rename">${L("Umbenennen …", "Rename …")}</button>` +
-    (many ? `${i > 0 ? `<button type="button" data-lact="up">↑ ${L("Liste nach oben", "Move list up")}</button>` : ""}
-      ${i < state.lists.length - 1 ? `<button type="button" data-lact="down">↓ ${L("Liste nach unten", "Move list down")}</button>` : ""}
-      <hr><button type="button" data-lact="delete" class="danger">${L("Liste löschen …", "Delete list …")}</button>` : "");
-  m.onclick = (ev) => {
-    const b = ev.target.closest("button");
-    if (!b) return;
-    if (b.dataset.list) { closeMenu(); return switchList(b.dataset.list); }
-    const act = b.dataset.lact, cur = activeList();
-    if (act === "new" || act === "rename") return openListNameForm(act);
-    closeMenu();
-    if (act === "up" || act === "down") return listAction({ action: "moveList", list: cur.id, dir: act });
-    if (act === "delete" && confirm(L(`Liste „${cur.name}“ mit ${cur.items.length} Titeln löschen?\n\nZeichnungen bleiben erhalten, auch für Titel, die nur in dieser Liste stehen.`,
-      `Delete the list “${cur.name}” with ${cur.items.length} symbols?\n\nDrawings are kept, even for symbols that are only in this list.`))) {
-      listAction({ action: "deleteList", list: cur.id }, L(`Liste „${cur.name}“ gelöscht`, `List “${cur.name}” deleted`));
-    }
-  };
-  placeMenu($("listBtn"));
-}
-
-function openListNameForm(act) {
-  const m = $("menu"), rename = act === "rename";
-  m.innerHTML = `<form id="listForm">
-      <strong>${rename ? L("Liste umbenennen", "Rename list") : L("Neue Liste", "New list")}</strong>
-      <label>${L("Name", "Name")}<input name="name" value="${rename ? esc(listName()) : ""}" required maxlength="40" autocomplete="off"
-        placeholder="${L("z. B. Depot, Beobachten, Dividenden", "e.g. Portfolio, Watching, Dividends")}"></label>
-      <button class="ok" type="submit">${rename ? L("Umbenennen", "Rename") : L("Anlegen", "Create")}</button>
-    </form>`;
-  m.onclick = null;
-  $("listForm").onsubmit = (e) => {
-    e.preventDefault();
-    const name = new FormData(e.target).get("name").trim();
-    closeMenu();
-    if (rename) listAction({ action: "renameList", list: state.listId, name });
-    else listAction({ action: "createList", name }, L(`Liste „${name}“ angelegt – über ☆ oder ⋯ füllen`, `List “${name}” created – fill it via ☆ or ⋯`));
-  };
-  placeMenu($("listBtn"));
-  const inp = m.querySelector("input");
-  inp.focus();
-  inp.select();
-}
-
-$("listBtn").addEventListener("click", (e) => { e.stopPropagation(); openListMenu(); });
 
 function classesInUse() {
   const used = [...new Set(state.favs.map((f) => f.cls))];
@@ -135,7 +24,7 @@ function subsSorted(cls, subs) {
 
 function renderTabs(classes) {
   // Reiter „Setups“ (swing.js), sobald der Scanner in der Liste etwas gefunden hat
-  const setups = typeof hasSetups === "function" && hasSetups();
+  const setups = hasSetups(); // swing.js
   const tabs = ["Alle", ...classes, ...(setups ? [SETUP_FILTER] : [])];
   if (!tabs.includes(state.filter)) state.filter = "Alle";
   $("tabs").innerHTML = classes.length > 1 || setups
@@ -156,7 +45,7 @@ function rowHtml(f) {
   const sel = state.current && state.current.symbol === f.symbol ? " sel" : "";
   const sparkUp = q.spark && q.spark.length > 1 ? q.spark[q.spark.length - 1] >= q.spark[0] : true;
   return `<div class="row${sel}" data-sym="${esc(f.symbol)}" role="button" tabindex="0"${canDrag() ? ' draggable="true"' : ""}>
-      <div style="min-width:0"><div class="sym"><span class="sym-t">${esc(dsym(f.symbol))}</span>${typeof posBadge === "function" ? posBadge(f.symbol, q) : ""}</div><div class="nm">${typeof setupBadges === "function" ? setupBadges(f.symbol) : ""}${esc(dname(f.name))}</div></div>
+      <div style="min-width:0"><div class="sym"><span class="sym-t">${esc(dsym(f.symbol))}</span>${posBadge(f.symbol, q)}</div><div class="nm">${setupBadges(f.symbol)}${esc(dname(f.name))}</div></div>
       <div title="${L("Verlauf 1 Monat", "1-month trend")}">${sparkSvg(q.spark, sparkUp)}</div>
       <div class="vals num"><div class="px">${q.error ? '<span class="muted">–</span>' : price(q.price, f.type)}</div>
         <div class="ch ${tone(q.changePct)}">${pct(q.changePct)}</div></div>
@@ -188,8 +77,7 @@ const canDrag = () => state.sort === "manual" && state.grouped;
 let listDirty = false, dragSym = null;
 function renderList() {
   if (dragSym) { listDirty = true; return; } // nicht mitten im Ziehen neu aufbauen
-  if (typeof hmRefresh === "function") hmRefresh(); // offene Heatmap zeigt dieselben Titel und Kurse
-  if (typeof rkListChanged === "function") rkListChanged(); // Ranking: andere Liste/Währung → neu laden
+  emit("list"); // Heatmap (heatmap.js), Ranking (ranking.js)
   const classes = classesInUse();
   renderTabs(classes);
   $("count").textContent = state.favs.length ? `${state.favs.length} ${L("Titel", state.favs.length === 1 ? "symbol" : "symbols")}` : "";
@@ -325,123 +213,3 @@ $("list").addEventListener("dragend", () => {
   if (listDirty) { listDirty = false; renderList(); }
 });
 
-// ---------- Menü je Zeile
-
-
-function openRowMenu(sym, anchor) {
-  const m = $("menu");
-  m.innerHTML = `<button type="button" data-act="up">↑ ${L("Nach oben", "Move up")}</button>
-    <button type="button" data-act="down">↓ ${L("Nach unten", "Move down")}</button>
-    <button type="button" data-act="regroup">${L("Gruppe ändern …", "Change group …")}</button>` +
-    (state.lists.length > 1 ? `<hr><button type="button" data-act="copyTo">${L("In andere Liste kopieren …", "Copy to another list …")}</button>
-    <button type="button" data-act="moveTo">${L("In andere Liste verschieben …", "Move to another list …")}</button>` : "") +
-    `<hr><button type="button" data-act="remove" class="danger">${esc(L(`Aus „${listName()}“ entfernen`, `Remove from “${listName()}”`))}</button>`;
-  m.onclick = async (e) => {
-    const act = e.target.closest("[data-act]")?.dataset.act;
-    if (!act) return;
-    if (act === "regroup") return openRegroup(sym, anchor);
-    if (act === "copyTo" || act === "moveTo") return openListPick(sym, anchor, act);
-    closeMenu();
-    if (act === "remove") return removeFav(sym);
-    try { setFavs(await favApi({ action: "move", symbol: sym, dir: act })); }
-    catch (err) { toast(err.message); }
-  };
-  placeMenu(anchor);
-}
-
-// Zielliste fürs Kopieren/Verschieben wählen
-function openListPick(sym, anchor, act) {
-  const m = $("menu"), f = favOf(sym);
-  const others = state.lists.filter((l) => l.id !== state.listId);
-  m.innerHTML = `<div class="menu-head">${act === "moveTo" ? L("Verschieben nach", "Move to") : L("Kopieren nach", "Copy to")}</div>` +
-    others.map((l) => {
-      const has = l.items.some((x) => x.symbol === sym);
-      return `<button type="button" data-to="${esc(l.id)}">${esc(l.name)}${has ? `<span class="n">${L("schon drin", "already there")}</span>` : ""}</button>`;
-    }).join("");
-  m.onclick = async (e) => {
-    const b = e.target.closest("[data-to]");
-    if (!b) return;
-    closeMenu();
-    const dest = state.lists.find((l) => l.id === b.dataset.to);
-    try {
-      setFavs(await favApi({ action: act, symbol: sym, to: dest.id }));
-      toast(act === "moveTo" ? L(`${f.name} → „${dest.name}“ verschoben`, `${f.name} moved to “${dest.name}”`)
-        : L(`${f.name} → „${dest.name}“ kopiert`, `${f.name} copied to “${dest.name}”`));
-    } catch (err) { toast(err.message); }
-  };
-  placeMenu(anchor);
-}
-
-function openRegroup(sym, anchor) {
-  const f = favOf(sym);
-  const classes = [...new Set([...state.classOrder, ...state.favs.map((x) => x.cls)])];
-  const subs = [...new Set(state.favs.map((x) => x.sub).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
-  const m = $("menu");
-  m.innerHTML = `<form id="regroup">
-      <strong>${esc(dsym(f.symbol))}</strong>
-      <label>${L("Assetklasse", "Asset class")}
-        <input name="cls" list="clsList" value="${esc(f.cls)}" required maxlength="40"></label>
-      <label>${L("Untergruppe / Sektor (leer = keine)", "Subgroup / sector (empty = none)")}
-        <input name="sub" list="subList" value="${esc(f.sub || "")}" maxlength="40"></label>
-      <datalist id="clsList">${classes.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
-      <datalist id="subList">${subs.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
-      <button class="ok" type="submit">${L("Übernehmen", "Apply")}</button>
-    </form>`;
-  m.onclick = null;
-  $("regroup").onsubmit = async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    closeMenu();
-    try { setFavs(await favApi({ action: "regroup", symbol: sym, cls: fd.get("cls"), sub: fd.get("sub") })); }
-    catch (err) { toast(err.message); }
-  };
-  placeMenu(anchor);
-  m.querySelector("input").focus();
-}
-
-// ---------------------------------------------------------------- Kurse
-
-const quoteBusy = {}; // je Währung – eine Abfrage in der alten Währung blockiert nicht die neue
-// fresh: Takt im Hintergrund – der Server wartet dann auf Yahoo statt einen abgelaufenen Stand zu liefern
-async function refreshQuotes(cur = settings.cur, fresh = false) {
-  const syms = state.favs.map((f) => f.symbol);
-  if (!syms.length || quoteBusy[cur]) return;
-  quoteBusy[cur] = true;
-  try {
-    const d = await api("api/quotes?symbols=" + encodeURIComponent(syms.join(",")) + (cur ? "&cur=" + cur : "") + (fresh ? "&fresh=1" : ""));
-    const into = (quoteCache[cur] ||= {}); // Antwort nach einem Umschalten landet im Speicher ihrer Währung
-    for (const q of d.quotes) { into[q.symbol] = q; learnFx(q); }
-    if (cur === settings.cur) renderList();
-    saveQuoteSnap();
-    if (typeof loadScan === "function") loadScan(); // Setups höchstens alle 10 Min. oder bei geänderter Liste (swing.js)
-    if (!fresh && typeof freshSoon === "function") freshSoon(); // abgelaufener Stand → 5 s später frisch (app.js)
-  } catch (e) { /* nächster Versuch beim nächsten Takt */ }
-  finally { quoteBusy[cur] = false; }
-}
-
-// Beim Umschalten der Währung: Titel ohne Kurs in der neuen Währung aus der alten umrechnen (ein Faktor je Titel),
-// damit die Liste sofort stimmt. Die Tagesänderung bleibt dabei die alte, bis die echten Kurse da sind.
-function deriveQuotes(from, to) {
-  const src = quoteCache[from] || {}, dst = state.quotes;
-  for (const f of state.favs) {
-    const q = src[f.symbol], h = fxHint[f.symbol];
-    if (dst[f.symbol] || !q || q.error || q.price == null) continue;
-    let k, extra;
-    if (to === "EUR") {
-      if (!h) continue;
-      k = h[0];
-      extra = h[1] === "EUR" ? { currency: "EUR" } : { currency: "EUR", origCurrency: h[1], fx: k };
-    } else {
-      k = q.origCurrency ? 1 / q.fx : h ? 1 / h[0] : null;
-      if (!k || !isFinite(k)) continue;
-      extra = { currency: q.origCurrency || h?.[1] || "", origCurrency: undefined, fx: undefined };
-    }
-    dst[f.symbol] = { ...q, ...extra, price: q.price * k, spark: q.spark ? q.spark.map((v) => v * k) : q.spark };
-  }
-}
-
-// Faktoren für Euro vorab holen (beim Öffnen der Einstellungen, wo die Währung umgestellt wird), wenn welche fehlen
-function prefetchEurQuotes() {
-  if (settings.cur === "EUR" || !state.favs.some((f) => !fxHint[f.symbol])) return;
-  refreshQuotes("EUR");
-}

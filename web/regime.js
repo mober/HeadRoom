@@ -54,7 +54,7 @@ $("regimeBtn").addEventListener("click", (e) => {
       <span class="rg-dot ${s.state || ""}" aria-hidden="true"></span><span>${esc(s.name)}</span>
       <span class="rg-val">${s.value != null ? price(s.value) : "–"}</span>
       <span class="rg-why ${s.state || ""}">${esc(signalWhy(s, d))}</span></button>`).join("")}
-    ${typeof cryptoRegimeLine === "function" ? cryptoRegimeLine() : ""}
+    ${cryptoRegimeLine()}
     <div class="rg-foot">${L(`Je Signal +1, 0 oder −1. Ab +2 Risk-on, ab −2 Risk-off, dazwischen neutral. Stand ${new Date(d.fetched_at * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}. Kein Anlagerat.`,
       `Each signal +1, 0 or −1. +2 or more risk-on, −2 or less risk-off, neutral in between. As of ${new Date(d.fetched_at * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}. Not investment advice.`)}</div></div>`;
   m.onclick = (ev) => {

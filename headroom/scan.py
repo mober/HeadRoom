@@ -11,7 +11,8 @@ import math
 import time
 
 from .fx import pool
-from .market import UpstreamError, chart
+from .market import chart
+from .yahoo import UpstreamError
 
 LOOKBACK = 300        # Kerzen, die für die Rechnung reichen (MA50, RSI, 125 Tage Bandbreite)
 BREAKOUT_DAYS = 20    # Ausbruch über das Hoch der letzten 20 Tage …

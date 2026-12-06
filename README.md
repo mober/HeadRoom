@@ -117,8 +117,15 @@ Token wie in Schritt 4 ablegen. Bestehende Verbindungen bleiben erhalten, weil s
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests     # Listen, Export/Import, Alarme, Positionen, Depot-Übersicht, Marktampel, Ranking, Crypto-Dashboard, Telegram, Datendateien, Anmeldung/Rechte, Währungen, Kursdaten – ohne Netz
+python3 -m unittest discover -s tests     # Listen, Export/Import, Alarme, Positionen, Depot-Übersicht, Marktampel, Ranking, Crypto-Dashboard, Telegram, Datendateien, Anmeldung/Rechte, Währungen, Kursdaten, Endpunkt-Tabelle – ohne Netz
+python3 tests/browser/smoke.py            # Rauchtest im Browser (Chrome ohne Fenster, braucht Netz, ~15 s)
 ```
+
+Der Rauchtest startet einen Testserver mit leerem Datenordner und angemeldetem Admin und klickt die App am Desktop und
+in Handy-Breite durch (`tests/browser/smoke.js`): Depot, Heatmap, Ranking, Chart, Zeichnen mit Rückgängig, Menüs,
+Design und Währung. Geprüft wird je Schritt, dass genau die richtige Ansicht sichtbar ist (Knopf, Adresse, auf dem Handy
+vorn) und am Ende, dass die Konsole keinen Fehler zeigt. `deploy/deploy.sh` führt ihn am committeten Stand aus
+(`SKIP_SMOKE=1` überspringt ihn). Ohne Chrome wird er übersprungen (`--require` macht daraus einen Fehler).
 
 Linter (Regeln in `ruff.toml`, muss ohne Meldung durchlaufen):
 
@@ -130,10 +137,14 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
 ## Aufbau
 
 - `server.py` startet nur den Server; der Code liegt im Paket `headroom/` (jedes Modul importiert nur aus den davor genannten; einzige Ausnahme: `drawings` ruft beim Speichern `alerts` auf):
-  `config` (Pfade), `storage` (Datendateien, Eingaben bereinigen), `market` (Yahoo: Suche, Kerzen, Kurse, Cache, Schutz vor 429),
+  `config` (Pfade), `storage` (Datendateien, Eingaben bereinigen), `assets` (Einordnung in Gruppen), `yahoo` (Abfrage mit
+  Ausweich-Host, Schutz vor 429), `cache` (Zwischenspeicher, `cached()`), `market` (Suche, Kerzen, Kurse, Live-Kurs),
   `fx` (Währungsumrechnung, Kurse der Liste), `auth` (Benutzer, Sessions, Login-Bremse), `userdata` (Listen, Einstellungen,
-  Positionen), `portfolio` (Depot-Übersicht), `scan` (Swing-Setups), `regime` (Marktampel), `momentum` (Ranking), `cryptodash` (Daten des Crypto-Dashboards), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `api` (HTTP-Server, Endpunkte, `main()`).
-- Zwischenspeicher (`market.TTLCache`): Yahoo-Antworten im Arbeitsspeicher und in `data/cache.sqlite`, damit nach einem
+  Positionen), `portfolio` (Depot-Übersicht), `scan` (Swing-Setups), `regime` (Marktampel), `momentum` (Ranking), `cryptodash` (Daten des Crypto-Dashboards), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `routes` (Endpunkte als Tabelle `GET`/`POST`, Prüfung der Eingaben, `ADMIN_ONLY`),
+  `api` (HTTP: Cookies, Anmelden/Abmelden, JSON/gzip, Fehler → Statuscode, statische Dateien, `main()`).
+  Neuer Endpunkt: Funktion in `routes.py` schreiben und in `GET` oder `POST` eintragen – die Zugangsprüfung in
+  `tests/test_auth.py` erfasst ihn automatisch.
+- Zwischenspeicher (`cache.TTLCache`): Yahoo-Antworten im Arbeitsspeicher und in `data/cache.sqlite`, damit nach einem
   Neustart sofort der letzte Stand da ist. Abgelaufene Einträge liefert `cached()` sofort und fragt Yahoo im Hintergrund
   (stale-while-revalidate); der Browser lädt 5 s später mit `&fresh=1` nach, ebenso sein 60-s-Takt. `fresh=1`,
   `fresh_only()` (Preisalarme) und der Live-Kurs warten dagegen immer auf frische Werte. Antworten ab 2 KB gehen
@@ -156,11 +167,12 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
   Chart-Standard, Sortierung …) liegen weiter im localStorage, `web/account.js` gleicht sie nach dem Login mit
   `/api/me/prefs` ab (Server gewinnt, Änderungen alle 2 s zurück; Liste `SYNC_KEYS`) und löscht sie beim Abmelden vom Gerät.
 - `web/index.html`, `web/style.css` – Oberfläche ohne Build-Schritt. Skripte (klassisch, teilen sich den globalen Bereich, Reihenfolge in `index.html`):
-  `util.js` (Hilfen, api, Menü), `state.js` (Einstellungen, Zustand), `views.js` (Ansichten im Hauptbereich: Chart, Depot, Heatmap, Ranking – genau eine
+  `util.js` (Hilfen, api, Menü, Ereignisse `on`/`emit` zwischen den Skripten – Liste der Ereignisse dort), `state.js` (Einstellungen, Zustand), `views.js` (Ansichten im Hauptbereich: Chart, Depot, Heatmap, Ranking – genau eine
   sichtbar; neue Ansicht = Element in `index.html` + `registerView(name, {el, hash, btn, onShow, onHide})`, öffnen mit
-  `showView(name)`, Adresse beim Laden über `routeFromHash()`), `list.js` (Favoritenliste, Kurse), `search.js` (Suche, Tasten),
+  `showView(name)`, Adresse beim Laden über `routeFromHash()`), `lists.js` (Favoriten laden/ändern, mehrere Listen), `list.js` (Anzeige, Gruppen, Sortieren, Drag & Drop),
+  `list-menu.js` (Menü je Zeile), `quotes.js` (Kurse alle 60 s), `search.js` (Suche, Tasten),
   `indicators.js` (MA, Bollinger), `chart.js` (Chart, Legende), `detail.js` (Kopf, Kacheln, openSymbol), `live.js` (Live-Kurs), `app.js` (Theme, Start); `web/osc.js` – RSI 14 und MACD 12/26/9
-  als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart); `web/portfolio.js` – Depot-Übersicht; `web/regime.js` – Marktampel; `web/heatmap.js` – Heatmap; `web/ranking.js` – Ranking nach relativer Stärke; `web/cryptodash.js` – Crypto-Lage; `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
+  als eigene, synchronisierte Fenster unter dem Chart (je ein eigenes Lightweight-Chart, Reihen mit Leerpunkten für gleiche Indizes); `web/draw.js` – Zeichenwerkzeuge (SVG über dem Chart: Zustand, Umrechnung, Rückgängig, Speichern; `draw-shapes.js` – SVG je Zeichnung; `draw-input.js` – Werkzeugleiste, Maus/Touch); `web/portfolio.js` – Depot-Übersicht; `web/regime.js` – Marktampel; `web/heatmap.js` – Heatmap; `web/ranking.js` – Ranking nach relativer Stärke; `web/cryptodash.js` – Crypto-Lage; `web/settings.js` – Menü ☰; `web/account.js` – Login, Abgleich der Einstellungen, Passwort, Benutzerverwaltung.
 
 **Kursalarme (Telegram):** Glocke 🔔 neben dem Stern → Ziel-Kurs (vorbelegt mit dem aktuellen Kurs; darüber =
 „steigt auf“, darunter = „fällt auf“) und optional eine Notiz. Auch an einer gewählten horizontalen Linie im Chart

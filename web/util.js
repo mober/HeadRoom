@@ -5,6 +5,23 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Ereignisse zwischen den Skripten: emit("symbol", item) meldet, on("symbol", fn) reagiert – so muss z. B. chart.js
+// nicht wissen, wer alles nach dem Aufbau der Reihen etwas einzeichnet. Fehler eines Empfängers stören die anderen nicht.
+//   theme          Farben neu (Hell/Dunkel, Farbschema)        series     Chart-Reihen neu aufgebaut
+//   crosshair idx  Kerze unter dem Fadenkreuz                  live       letzte Kerze per Live-Kurs geändert
+//   symbol item    anderer Titel geöffnet                      head px,ccy  Kopf des Titels neu (Kurs, Währung)
+//   daily          Tageskerzen des Titels geladen              quotes     Kurse der Liste neu
+//   list           Liste neu gezeichnet (andere Liste, Kurse)  currency   Anzeige-Währung umgestellt
+//   positions      Positionen geändert                         portfolio  Depot-Übersicht neu berechnet
+//   alerts         Kursalarme geändert                         unauthorized  Server: nicht (mehr) angemeldet
+const listeners = {};
+function on(ev, fn) { (listeners[ev] ||= []).push(fn); }
+function emit(ev, ...args) {
+  for (const fn of listeners[ev] || []) {
+    try { fn(...args); } catch (e) { console.error(`Fehler bei „${ev}“:`, e); }
+  }
+}
+
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
@@ -25,7 +42,7 @@ async function api(path, body) {
   // Nicht (mehr) angemeldet → Login zeigen (api/me prüft das beim Start selbst)
   if (r.status === 401 && !AUTH_FREE(path)) {
     authLost = true;
-    if (typeof showLogin === "function") showLogin();
+    emit("unauthorized");
   }
   if (!r.ok) throw new Error(serverMsg((data && data.error) || `HTTP ${r.status}`));
   return data;

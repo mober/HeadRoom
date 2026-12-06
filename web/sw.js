@@ -10,8 +10,8 @@ const SCOPE = new URL(self.registration.scope).pathname; // "/" lokal, "/headroo
 // Oberfläche gleich beim ersten Besuch ablegen, damit die App danach auch offline startet.
 // Neue Dateien in index.html hier ergänzen (fehlt eine, wird sie beim nächsten Online-Aufruf nachgeholt).
 const SHELL = ["./", "style.css", "manifest.webmanifest", "icons/icon-192.png", "icons/apple-touch-icon.png",
-  "vendor/lightweight-charts-4.2.0.js", "i18n.js", "schemes.js", "util.js", "state.js", "views.js", "list.js", "search.js",
-  "indicators.js", "chart.js", "detail.js", "live.js", "alerts.js", "positions.js", "swing.js", "portfolio.js", "regime.js", "heatmap.js", "ranking.js", "cryptodash.js", "app.js", "osc.js", "draw.js", "account.js", "settings.js"];
+  "vendor/lightweight-charts-4.2.0.js", "i18n.js", "schemes.js", "util.js", "state.js", "views.js", "lists.js", "list.js", "list-menu.js", "quotes.js", "search.js",
+  "indicators.js", "chart.js", "detail.js", "live.js", "alerts.js", "positions.js", "swing.js", "portfolio.js", "regime.js", "heatmap.js", "ranking.js", "cryptodash.js", "app.js", "osc.js", "draw.js", "draw-shapes.js", "draw-input.js", "account.js", "settings.js"];
 
 self.addEventListener("install", (e) => {
   self.skipWaiting();

@@ -44,7 +44,7 @@ async function loadAlerts() {
 function alertsChanged() {
   renderAlertBell();
   drawAlertLines();
-  if (typeof redraw === "function") redraw(); // Linien mit Alarm sind im Chart markiert (draw.js)
+  emit("alerts"); // Linien mit Alarm sind im Chart markiert (draw.js)
   if ($("alertBody")) renderAlertSection();
 }
 
@@ -59,6 +59,8 @@ async function alertAction(body, okMsg) {
 
 // ---------- Glocke im Kopf der Detailansicht
 
+on("symbol", () => renderAlertBell());
+on("series", () => drawAlertLines());
 function renderAlertBell() {
   const b = $("vAlert");
   if (!b || !state.current) return;

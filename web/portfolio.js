@@ -42,7 +42,7 @@ async function loadPortfolio(fresh) {
   pf.loading = false;
   renderPfEntry();
   if (pfOpen()) renderPortfolio();
-  if (typeof hmRefresh === "function" && hm.size === "value") hmRefresh(); // Heatmap nach Depotwert
+  emit("portfolio"); // Heatmap nach Depotwert (heatmap.js)
 }
 
 // ---------- Knopf über der Liste
@@ -323,6 +323,8 @@ function fitPfRange() {
   const first = hist[0][0];
   pf.chart.timeScale().setVisibleRange({ from: from < first ? first : from, to: hist[hist.length - 1][0] });
 }
+on("theme", () => pfApplyTheme());
+on("positions", () => pfPositionsChanged());
 function pfApplyTheme() { if (pfOpen() && pf.data) drawPfChart(pf.data.history || []); }
 
 // ---------- Export als CSV: eine Zeile je Position (Reihenfolge wie in der Tabelle), am Ende die Summe.

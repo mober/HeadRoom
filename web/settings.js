@@ -135,7 +135,7 @@ async function showYahooStatus() {
 
 function openDrawer() {
   renderDrawer();
-  if (typeof prefetchEurQuotes === "function") prefetchEurQuotes(); // Währung schnell umschaltbar (list.js)
+  prefetchEurQuotes(); // Währung schnell umschaltbar (list.js)
   $("drawer").hidden = false;
   $("drawerBackdrop").hidden = false;
   $("menuBtn").setAttribute("aria-expanded", "true");
@@ -181,7 +181,6 @@ $("drawerBody").addEventListener("click", (e) => {
       delete document.documentElement.dataset.theme;
       syncThemeSwitch();
       applyTheme();
-      if (typeof redraw === "function") redraw();
     } else setTheme(v);
     renderDrawer();
     return;
@@ -189,8 +188,7 @@ $("drawerBody").addEventListener("click", (e) => {
   const sc = e.target.closest(".scheme[data-scheme]");
   if (sc) {
     try { sc.dataset.scheme === "blau" ? localStorage.removeItem("scheme") : localStorage.setItem("scheme", sc.dataset.scheme); } catch (err) {}
-    applyTheme(); // wendet das Schema an und färbt den Chart neu
-    if (typeof redraw === "function") redraw();
+    applyTheme(); // wendet das Schema an, färbt Chart und Zeichnungen neu
     renderDrawer();
     return;
   }

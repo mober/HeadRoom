@@ -9,9 +9,10 @@ import calendar
 import time
 from datetime import date, datetime, timedelta, timezone
 
+from .assets import CLASS_ORDER, classify
 from .fx import chart_in, pool, quotes
-from .market import CLASS_ORDER, UpstreamError, classify
 from .userdata import load_favs, load_positions
+from .yahoo import UpstreamError
 
 CUR = "EUR"
 HISTORY_DAYS = 5 * 366 + 7  # Verlauf: 5 Jahre (plus ein paar Tage, damit „5 J“ einen Startwert hat)

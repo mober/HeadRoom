@@ -14,7 +14,7 @@ function setCurrency(cur) {
   renderList();
   refreshQuotes();
   if (state.current) { switchChartCurrency(); loadDaily(state.current.symbol); }
-  if (typeof loadPosFx === "function") loadPosFx();
+  emit("currency");
 }
 function setMovingAverages(mas) {
   settings.mas = mas;
@@ -47,8 +47,7 @@ function setTheme(next) {
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem("theme", next); } catch (e) {}
   syncThemeSwitch();
-  applyTheme();
-  if (typeof redraw === "function") redraw(); // Zeichnungen nutzen die Farben des Designs
+  applyTheme(); // meldet „theme“: Zeichnungen und Depot-Chart färben sich mit
 }
 $("theme").addEventListener("click", () => setTheme(isDark() ? "light" : "dark"));
 

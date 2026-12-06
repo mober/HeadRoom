@@ -107,16 +107,17 @@ document.addEventListener("keydown", (e) => {
 
 function applyTheme() {
   applyScheme(); // Farbschema hat je Hell/Dunkel eigene Töne (schemes.js)
-  if (typeof pfApplyTheme === "function") pfApplyTheme(); // Wertverlauf der Depot-Übersicht
-  if (!chart) return;
-  const c = chartColors();
-  chart.applyOptions({
-    layout: { textColor: c.text },
-    grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
-    rightPriceScale: { borderColor: c.line },
-    timeScale: { borderColor: c.line },
-  });
-  if (chartData) buildSeries();
+  if (chart) {
+    const c = chartColors();
+    chart.applyOptions({
+      layout: { textColor: c.text },
+      grid: { vertLines: { color: c.grid }, horzLines: { color: c.grid } },
+      rightPriceScale: { borderColor: c.line },
+      timeScale: { borderColor: c.line },
+    });
+    if (chartData) buildSeries();
+  }
+  emit("theme"); // Zeichnungen (draw.js), Wertverlauf des Depots (portfolio.js)
 }
 
 // Yahoo liefert Unix-Zeit; das Chart zeigt sie als UTC. Intraday → Ortszeit des Browsers,
@@ -206,9 +207,7 @@ function buildSeries() {
     up.setData(bbData.upper); mid.setData(bbData.mid); lo.setData(bbData.lower);
     bbSeries = [up, mid, lo];
   }
-  if (typeof buildOsc === "function") buildOsc(); // RSI/MACD-Fenster (osc.js)
-  if (typeof drawAlertLines === "function") drawAlertLines(); // Kursalarme als Linien (alerts.js)
-  if (typeof drawPosLine === "function") drawPosLine(); // Einstandskurs (positions.js)
+  emit("series"); // RSI/MACD-Fenster (osc.js), Alarm-Linien (alerts.js), Einstandskurs (positions.js)
   updateLegend();
 }
 
@@ -389,5 +388,5 @@ function updateLegend(param) {
   const head = cur ? `<span class="lg-sym"><b>${esc(dsym(cur.symbol))}</b> ${esc(dname(cur.name) || "")} · ${esc(tfName)}</span>` : "";
   el.innerHTML = head + `<span class="num">${L("Ö", "O")} <b>${price(k.open, t)}</b> H <b>${price(k.high, t)}</b> ${L("T", "L")} <b>${price(k.low, t)}</b> ${L("S", "C")} <b class="${tone(ch)}">${price(k.close, t)}</b>
       <span class="${tone(ch)}">${pct(ch)}</span>${k.volume ? ` · Vol. <b>${compact(k.volume)}</b>` : ""}</span>${mas}`;
-  if (typeof oscLegend === "function") oscLegend(idx);
+  emit("crosshair", idx); // Legende der RSI/MACD-Fenster (osc.js)
 }

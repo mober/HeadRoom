@@ -10,13 +10,15 @@ import urllib.parse
 import urllib.request
 
 from .auth import USER_RE
+from .cache import cached, fresh_only
 from .config import DATA
 from .drawings import clean_drawing
 from .fx import quotes
-from .market import INTERVALS, UpstreamError, cached, chart, fresh_only
+from .market import INTERVALS, chart
 from .storage import SYMBOL_RE, CorruptFile, clean_text, read_json, user_dir, write_json
 from .telegram import APP_URL, tg_notify
 from .userdata import load_prefs, new_list_id
+from .yahoo import UpstreamError
 
 # ---------------------------------------------------------------- Kursalarme
 # alerts.json je Benutzer: [{id, symbol, name, price, dir: "above"|"below", note, active, created, triggered, hit}]

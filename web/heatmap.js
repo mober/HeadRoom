@@ -26,6 +26,8 @@ registerView("heatmap", {
 $("hmBtn").addEventListener("click", () => showView("heatmap"));
 // Neue Kurse, andere Liste, Depot geladen → neu zeichnen (aus renderList bzw. loadPortfolio)
 function hmRefresh() { if (hmOpen()) renderHeatmap(); }
+on("list", hmRefresh);
+on("portfolio", () => { if (hm.size === "value") hmRefresh(); });
 
 // ---------- Rechnen
 

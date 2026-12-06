@@ -49,7 +49,7 @@ function patchLastCandle(L) {
   mainSeries.update(state.ctype === "candles"
     ? { time: last.time, open: last.open, high: last.high, low: last.low, close: last.close }
     : { time: last.time, value: last.close });
-  if (typeof updateOscData === "function") updateOscData();
+  emit("live"); // RSI/MACD mit der geänderten letzten Kerze (osc.js)
   updateLegend();
 }
 

@@ -74,8 +74,7 @@ function renderHead() {
   $("vChange").innerHTML = `<span class="num ${tone(ch)}">${pct(ch)}</span> <span class="muted small">${L("heute", "today")}</span>`;
   $("vState").innerHTML = marketStatus(d);
   document.title = `${dsym(cur.symbol)} ${price(px, cur.type)} · Headroom`;
-  if (typeof renderPosHead === "function") renderPosHead(px, ccy); // positions.js
-  if (typeof renderSwingHead === "function") renderSwingHead(); // swing.js
+  emit("head", px, ccy); // Position (positions.js), Setups (swing.js)
   renderStats();
 }
 
@@ -204,7 +203,7 @@ async function loadDaily(sym, fresh = false) {
     daily = convert(d);
     cachePut(dailyCache, key, daily);
     renderStats();
-    if (typeof renderSwingHead === "function") renderSwingHead(); // Stop/Ziel brauchen die ATR der Tageskerzen
+    emit("daily"); // Stop/Ziel brauchen die ATR der Tageskerzen (swing.js)
     if (!fresh) { // wie beim Chart: abgelaufener Stand sofort, 5 s später frisch
       clearTimeout(dailyFreshTimer);
       dailyFreshTimer = setTimeout(() => { if (state.current?.symbol === sym && !document.hidden) loadDaily(sym, true); }, 5_000);
@@ -243,13 +242,11 @@ function openSymbol(item, fromHash) {
   updateLegend();
   renderHead();
   syncStars();
-  if (typeof renderAlertBell === "function") renderAlertBell();
   loadChart();
   loadDaily(item.symbol);
   scheduleLive(800); // erster Live-Kurs gleich, danach im Takt des Marktstatus
   document.querySelectorAll("#list .row").forEach((r) => r.classList.toggle("sel", r.dataset.sym === item.symbol));
-  if (typeof drawSymbol === "function") drawSymbol(item.symbol);
-  if (typeof renderCryptoPanel === "function") renderCryptoPanel(); // Crypto-Lage (cryptodash.js)
+  emit("symbol", item); // Alarm-Glocke (alerts.js), Zeichnungen (draw.js), Crypto-Lage (cryptodash.js)
   if (!fromHash) history.replaceState(null, "", "#s=" + encodeURIComponent(item.symbol));
 }
 registerView("detail", { el: "view" }); // Chart eines Titels; Adresse #s=… setzt openSymbol

@@ -14,9 +14,9 @@ from unittest import mock
 
 os.environ.setdefault("WATCHLIST_DATA", tempfile.mkdtemp(prefix="headroom-test-market-"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from headroom import fx, market
+from headroom import assets, cache, fx, market, yahoo
 
-UpstreamError = market.UpstreamError
+UpstreamError = yahoo.UpstreamError
 
 
 def candle(t, c, vol=0):
@@ -190,7 +190,7 @@ class FourHourTest(unittest.TestCase):
     def test_chart_4h_uses_hourly_data(self):
         day = 20000 * 86400
         hourly = {"gmtoffset": 0, "interval": "1h", "intraday": True, "candles": [[day + i * self.H, 1, 1, 1, 1, 1] for i in range(8)]}
-        market.cache.data.clear()
+        cache.cache.data.clear()
         real = market.chart
         with mock.patch.object(market, "chart", side_effect=lambda s, tf, ext=False: hourly if tf == "1h" else real(s, tf, ext)):
             d = market.chart("BTC-USD", "4h")
@@ -247,7 +247,7 @@ class FundamentalsTest(unittest.TestCase):
             {"meta": {"type": ["trailingPeRatio"]}, "trailingPeRatio": [{"asOfDate": "2026-11-27", "reportedValue": {"raw": 13.85}}]},
             {"meta": {"type": ["trailingPeRatio"]}},
         ]}}
-        market.cache.data.clear()
+        cache.cache.data.clear()
         with mock.patch.object(market, "yahoo", return_value=raw):
             f = market.fundamentals("GOOGL")
         self.assertEqual(f, {"marketCap": 3.4e12, "marketCapCurrency": "USD", "asOf": "2026-11-27", "pe": 13.85})
@@ -276,11 +276,11 @@ class ClassifyTest(unittest.TestCase):
         ]
         for args, want in cases:
             with self.subTest(args=args):
-                self.assertEqual(market.classify(*args), want)
+                self.assertEqual(assets.classify(*args), want)
 
     def test_every_group_is_known(self):
-        for (cls, _), _roots in market.FUTURE_GROUPS.items():
-            self.assertIn(cls, market.CLASS_ORDER)
+        for (cls, _), _roots in assets.FUTURE_GROUPS.items():
+            self.assertIn(cls, assets.CLASS_ORDER)
 
 
 TP = {"pre": {"start": 500, "end": 1000}, "regular": {"start": 1000, "end": 2000}, "post": {"start": 2000, "end": 3000}}
@@ -324,7 +324,7 @@ class MarketHoursTest(unittest.TestCase):
 
 class RateGuardTest(unittest.TestCase):
     def setUp(self):
-        self.g = market.RateGuard()
+        self.g = yahoo.RateGuard()
         out = contextlib.redirect_stdout(io.StringIO())
         out.__enter__()
         self.addCleanup(out.__exit__, None, None, None)
@@ -360,7 +360,7 @@ class RateGuardTest(unittest.TestCase):
 
 class YahooTest(unittest.TestCase):
     def setUp(self):
-        for p in (mock.patch.object(market, "guard", market.RateGuard()),
+        for p in (mock.patch.object(yahoo, "guard", yahoo.RateGuard()),
                   contextlib.redirect_stdout(io.StringIO())):
             p.__enter__()
             self.addCleanup(p.__exit__, None, None, None)
@@ -379,21 +379,21 @@ class YahooTest(unittest.TestCase):
     def test_429_pauses_and_skips_second_host(self):
         with mock.patch("urllib.request.urlopen", side_effect=self.http_error(429)) as op:
             with self.assertRaisesRegex(UpstreamError, "Yahoo-Limit"):
-                market.yahoo("/v8/finance/chart/AAPL", {})
+                yahoo.yahoo("/v8/finance/chart/AAPL", {})
             self.assertEqual(op.call_count, 1)
             with self.assertRaisesRegex(UpstreamError, "Pause bis"):
-                market.yahoo("/v8/finance/chart/AAPL", {})
+                yahoo.yahoo("/v8/finance/chart/AAPL", {})
             self.assertEqual(op.call_count, 1)  # während der Pause gar keine Anfrage
 
     def test_second_host_after_server_error(self):
         with mock.patch("urllib.request.urlopen", side_effect=[self.http_error(500), self.response(b'{"ok": 1}')]) as op:
-            self.assertEqual(market.yahoo("/v8/finance/chart/AAPL", {"a": "b"}), {"ok": 1})
+            self.assertEqual(yahoo.yahoo("/v8/finance/chart/AAPL", {"a": "b"}), {"ok": 1})
         hosts = [c.args[0].full_url.split("/v8")[0] for c in op.call_args_list]
-        self.assertEqual(hosts, list(market.YAHOO_HOSTS))
+        self.assertEqual(hosts, list(yahoo.YAHOO_HOSTS))
 
     def test_network_error_on_both_hosts(self):
         with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("weg")), self.assertRaisesRegex(UpstreamError, "nicht erreichbar"):
-            market.yahoo("/v8/finance/chart/AAPL", {})
+            yahoo.yahoo("/v8/finance/chart/AAPL", {})
 
 
 class CacheTest(unittest.TestCase):
@@ -402,14 +402,14 @@ class CacheTest(unittest.TestCase):
 
     def test_stale_value_when_yahoo_fails(self):
         key = ("test", time.time())
-        self.assertEqual(market.cached(key, 60, lambda: 1), 1)
-        self.assertEqual(market.cached(key, 60, self.fail), 1)  # noch frisch
-        self.assertEqual(market.cached(key, 0, self.fail), 1)   # abgelaufen, aber besser als nichts
-        self.assertEqual(market.cached(key, 0, lambda: 2), 2)   # wieder erreichbar → neuer Wert
+        self.assertEqual(cache.cached(key, 60, lambda: 1), 1)
+        self.assertEqual(cache.cached(key, 60, self.fail), 1)  # noch frisch
+        self.assertEqual(cache.cached(key, 0, self.fail), 1)   # abgelaufen, aber besser als nichts
+        self.assertEqual(cache.cached(key, 0, lambda: 2), 2)   # wieder erreichbar → neuer Wert
 
     def test_no_value_at_all_raises(self):
         with self.assertRaises(UpstreamError):
-            market.cached(("test-leer", time.time()), 60, self.fail)
+            cache.cached(("test-leer", time.time()), 60, self.fail)
 
 
 class PersistentCacheTest(unittest.TestCase):
@@ -420,51 +420,51 @@ class PersistentCacheTest(unittest.TestCase):
         self.path = os.path.join(self.dir.name, "cache.sqlite")
 
     def tearDown(self):
-        market.SWR = False
+        cache.SWR = False
         self.dir.cleanup()
 
     def test_survives_restart(self):
-        c = market.TTLCache()
+        c = cache.TTLCache()
         c.open_db(self.path)
         c.set(("chart", "AAPL", "1d", False), {"candles": [[1, 2.5]], "currency": "USD"})
-        c2 = market.TTLCache()  # „Neustart“: leerer Arbeitsspeicher, gleiche Datei
+        c2 = cache.TTLCache()  # „Neustart“: leerer Arbeitsspeicher, gleiche Datei
         c2.open_db(self.path)
         self.assertEqual(c2.stale(("chart", "AAPL", "1d", False)), {"candles": [[1, 2.5]], "currency": "USD"})
         self.assertIsNotNone(c2.get(("chart", "AAPL", "1d", False), 60))
 
     def test_old_rows_are_dropped(self):
-        c = market.TTLCache()
+        c = cache.TTLCache()
         c.open_db(self.path)
         c.set(("quote", "X"), {"price": 1})
         c.db.execute("UPDATE cache SET t = t - 8 * 86400")
-        c2 = market.TTLCache()
+        c2 = cache.TTLCache()
         c2.open_db(self.path)
         self.assertIsNone(c2.stale(("quote", "X")))
 
     def test_stale_while_revalidate(self):
-        market.enable_swr(workers=1)
+        cache.enable_swr(workers=1)
         key = ("test-swr", time.time())
-        market.cached(key, 60, lambda: 1)
+        cache.cached(key, 60, lambda: 1)
         done = threading.Event()
 
         def slow():
             done.wait(2)
             return 2
-        self.assertEqual(market.cached(key, 0, slow), 1)  # sofort der alte Wert, Yahoo im Hintergrund
+        self.assertEqual(cache.cached(key, 0, slow), 1)  # sofort der alte Wert, Yahoo im Hintergrund
         done.set()
         for _ in range(100):
-            if market.cache.stale(key) == 2:
+            if cache.cache.stale(key) == 2:
                 break
             time.sleep(0.01)
-        self.assertEqual(market.cache.stale(key), 2)
+        self.assertEqual(cache.cache.stale(key), 2)
 
     def test_fresh_only_waits_for_yahoo(self):
-        market.enable_swr(workers=1)
+        cache.enable_swr(workers=1)
         key = ("test-fresh", time.time())
-        market.cached(key, 60, lambda: 1)
-        with market.fresh_only():
-            self.assertEqual(market.cached(key, 0, lambda: 2), 2)
-        self.assertEqual(market.cached(key, 0, lambda: 3, swr=False), 3)
+        cache.cached(key, 60, lambda: 1)
+        with cache.fresh_only():
+            self.assertEqual(cache.cached(key, 0, lambda: 2), 2)
+        self.assertEqual(cache.cached(key, 0, lambda: 3, swr=False), 3)
 
 
 if __name__ == "__main__":

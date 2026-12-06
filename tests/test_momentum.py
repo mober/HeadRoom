@@ -10,7 +10,7 @@ os.environ.setdefault("WATCHLIST_DATA", tempfile.mkdtemp(prefix="headroom-test-"
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from headroom import momentum  # noqa: E402
-from headroom.market import UpstreamError  # noqa: E402
+from headroom.yahoo import UpstreamError  # noqa: E402
 
 DAY = 86400
 NOW = 1_800_000_000

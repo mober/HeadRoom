@@ -8,7 +8,7 @@
 #
 # Abgesichert gegen versehentliches Zurückdrehen: Übertragen wird genau der Commit (git archive), nie der Arbeitsordner
 # mit nicht committeten Änderungen. Vorher muss gelten: Branch main, gleich mit origin/main (gepusht, nicht dahinter),
-# Tests grün, und der Stand auf dem Server (/opt/watchlist/VERSION) ist in HEAD enthalten – sonst Abbruch.
+# Tests grün, Rauchtest im Browser bestanden (SKIP_SMOKE=1 überspringt ihn), und der Stand auf dem Server (/opt/watchlist/VERSION) ist in HEAD enthalten – sonst Abbruch.
 # Danach fragt ein Health-Check die App auf dem Server ab.
 set -euo pipefail
 
@@ -61,6 +61,20 @@ if python3 -m unittest discover -s tests -q >"$log" 2>&1; then
 else
   tail -20 "$log" >&2
   die "Tests fehlgeschlagen."
+fi
+
+# Rauchtest im Browser (tests/browser/smoke.py) – am committeten Stand, nicht am Arbeitsordner
+if [[ $CHECK == 0 && ${SKIP_SMOKE:-0} != 1 ]]; then
+  smoke=$(mktemp -d)
+  git archive HEAD | tar -x -C "$smoke"
+  if python3 "$smoke/tests/browser/smoke.py" >"$smoke/smoke.log" 2>&1; then
+    ok "Rauchtest: $(grep -E '^(Desktop|Handy):' "$smoke/smoke.log" | sed -E 's/ \(.*//' | paste -sd ',' - | sed 's/,/, /g')"
+  else
+    cat "$smoke/smoke.log" >&2
+    rm -rf "$smoke"
+    die "Rauchtest fehlgeschlagen."
+  fi
+  rm -rf "$smoke"
 fi
 
 deployed=$(ssh "$TARGET" "cat $APP_DIR/VERSION 2>/dev/null || true" | head -1 | cut -d' ' -f1)

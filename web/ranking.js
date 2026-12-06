@@ -52,6 +52,7 @@ registerView("ranking", {
 });
 $("rkBtn").addEventListener("click", () => showView("ranking"));
 // Andere Liste oder Währung (aus renderList): neu laden, sobald die Ansicht offen ist oder die Liste danach sortiert
+on("list", () => rkListChanged());
 function rkListChanged() {
   if (rkOpen() || state.sort === "momentum") loadRanking(); // lädt nur, wenn Liste/Währung anders oder Stand alt
   if (rkOpen() && !rk.loading) renderRanking();

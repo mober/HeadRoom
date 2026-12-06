@@ -10,7 +10,7 @@ import unittest
 TMP = tempfile.mkdtemp(prefix="headroom-test-alerts-")
 os.environ["WATCHLIST_DATA"] = TMP
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from headroom import alerts, config, drawings, fx, market, storage, telegram, transfer, userdata
+from headroom import alerts, cache, config, drawings, fx, market, storage, telegram, transfer, userdata
 
 U = "anna"
 
@@ -96,11 +96,11 @@ class AlertsTest(unittest.TestCase):
             sent = []
             self.assertEqual(alerts.check_alerts(send=lambda u, t: sent.append(t)), 0)
             fx.spark = lambda syms: {s: {"symbol": s, "price": 99.0, "changePct": -5.0, "currency": "EUR"} for s in syms}
-            market.cache.data.clear()
+            cache.cache.data.clear()
             self.assertEqual(alerts.check_alerts(send=lambda u, t: sent.append(t)), 2)
         finally:
             fx.spark = orig
-            market.cache.data.clear()
+            cache.cache.data.clear()
         del b
 
     def test_send_failure_keeps_alert_triggered(self):

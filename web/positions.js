@@ -20,10 +20,10 @@ function setPositions(map) {
   posState.map = map && typeof map === "object" ? map : {};
   posRender();
   loadPosFx();
-  if (typeof pfPositionsChanged === "function") pfPositionsChanged(); // Depot-Übersicht (portfolio.js)
+  emit("positions"); // Depot-Übersicht (portfolio.js)
 }
 function posRender() {
-  if (typeof renderList === "function") renderList();
+  renderList();
   if (state.current) { renderPosHead(); drawPosLine(); }
 }
 
@@ -36,6 +36,9 @@ function origCcy(sym) {
 const isEurPos = (sym, p) => p.currency === POS_EUR && origCcy(sym) !== POS_EUR;
 
 // Wechselkurse Handelswährung → Euro für Euro-Positionen, wenn die Kurse in Originalwährung angezeigt werden
+on("currency", () => loadPosFx());
+on("head", (px, ccy) => renderPosHead(px, ccy));
+on("series", () => drawPosLine());
 async function loadPosFx() {
   if (settings.cur === POS_EUR) return;
   const syms = Object.keys(posState.map).filter((s) => posState.map[s].currency === POS_EUR);
