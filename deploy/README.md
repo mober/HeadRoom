@@ -9,7 +9,7 @@ Crypto-Dashboard (`/crypto/`, Port 8000).
 
 - `watchlist.service` – systemd-Dienst, Benutzer `watchlist`, Daten in `/var/lib/watchlist`
   (`StateDirectory`, die App liest `STATE_DIRECTORY`)
-- `deploy.sh` – überträgt den Code nach `/opt/watchlist`, legt beim ersten Mal Benutzer und Dienst an,
+- `deploy.sh` – überträgt den committeten Stand nach `/opt/watchlist`, legt beim ersten Mal Benutzer und Dienst an,
   startet neu. Die Daten bleiben unberührt.
 - `set-password.sh` – setzt Benutzername/Passwort für `/headroom/` (bcrypt-Hash in
   `/etc/caddy/watchlist-auth.caddy`, eingebunden per `import` im Caddyfile)
@@ -18,7 +18,14 @@ Crypto-Dashboard (`/crypto/`, Port 8000).
 
 ```bash
 deploy/deploy.sh            # vom Mac, Ziel ist der SSH-Alias "maxheadroom"
+deploy/deploy.sh --check    # nur prüfen, nichts übertragen
 ```
+
+Übertragen wird genau der aktuelle Commit (`git archive HEAD`), nie nicht committete Änderungen. Das Skript bricht ab,
+wenn der Ordner nicht auf `main` steht, nicht gleich mit `origin/main` ist (nicht gepusht oder hinter GitHub), die
+Tests fehlschlagen oder auf dem Server ein Stand läuft, der nicht in HEAD enthalten ist (würde zurückgedreht). Den Stand
+auf dem Server hält `/opt/watchlist/VERSION` fest (Commit, Zeit, Betreff). Danach prüft es, ob die App antwortet.
+Im Notfall überspringt `--force` die Prüfungen.
 
 ## Benutzer und Anmeldung
 
