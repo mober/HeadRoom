@@ -27,6 +27,7 @@ DEFAULT_FAVS = [
     ("^NDX", "Nasdaq 100", "INDEX", "Indizes", "USA"),
     ("^DJI", "Dow Jones", "INDEX", "Indizes", "USA"),
     ("^RUT", "Russell 2000", "INDEX", "Indizes", "USA"),
+    ("^VIX", "VIX (Volatilität S&P 500)", "INDEX", "Indizes", "USA"),
     ("^GDAXI", "DAX", "INDEX", "Indizes", "Europa"),
     ("^STOXX50E", "Euro Stoxx 50", "INDEX", "Indizes", "Europa"),
     ("^FTSE", "FTSE 100", "INDEX", "Indizes", "Europa"),

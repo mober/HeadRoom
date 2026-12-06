@@ -12,6 +12,13 @@ from .market import UpstreamError, chart, currency_of, fresh_only, fundamentals,
 # Kurse in Untereinheiten (Pence, Cent, Agorot) → Hauptwährung und Faktor
 MINOR_CCY = {"GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)}
 CCY_RE = re.compile(r"^[A-Z]{3}$")
+# Volatilitäts- und Stimmungsindizes sind Punkte bzw. Prozent, keine Preise: ohne Währung, nie umgerechnet
+# (Yahoo meldet USD – in Euro „umgerechnet“ wäre ein VIX von 21 plötzlich 19,4)
+UNITLESS = frozenset("^VIX ^VIX9D ^VIX3M ^VIX6M ^VVIX ^VXN ^VXD ^RVX ^OVX ^GVZ ^EVZ ^MOVE ^SKEW ^V2TX".split())
+
+
+def unitless(symbol, data):
+    return {**data, "currency": ""} if symbol in UNITLESS and data.get("currency") else data
 
 
 class FxSeries:
@@ -42,7 +49,7 @@ class FxSeries:
 
 def chart_in(symbol, tf, ext, cur):
     """Wie chart(), aber Kurse in die Währung cur umgerechnet – jede Kerze mit dem Wechselkurs ihres Zeitpunkts."""
-    data = chart(symbol, tf, ext)
+    data = unitless(symbol, chart(symbol, tf, ext))
     src = data.get("currency") or ""
     if not cur or not src or src == cur:
         return data
@@ -156,6 +163,8 @@ def quotes(symbols, cur=""):
             q = got.get(s) or quote(s, ttl=120 if is_future(s) else 60)
         except UpstreamError as e:
             return {"symbol": s, "error": str(e)}
+        if s in UNITLESS:
+            return unitless(s, q)
         if not cur:
             return q
         try:
@@ -169,7 +178,7 @@ def quotes(symbols, cur=""):
 
 
 def live_in(symbol, cur):
-    d = live(symbol)
+    d = unitless(symbol, live(symbol))
     src = d.get("currency") or ""
     if not cur or not src or src == cur:
         return d

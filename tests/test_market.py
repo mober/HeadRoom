@@ -27,6 +27,7 @@ def candle(t, c, vol=0):
 CHARTS = {
     ("AAPL", None): {"currency": "USD", "time": 3000, "price": 120, "dayHigh": 125, "dayLow": 95, "high52": 130,
                      "low52": 50, "changePct": 10.0, "candles": [candle(1000, 100, 5), candle(2000, 110, 7), candle(3000, 120, 9)]},
+    ("^VIX", None): {"currency": "USD", "time": 3000, "price": 21, "changePct": 5.0, "candles": [candle(3000, 21)]},
     ("VOD.L", None): {"currency": "GBp", "time": 1000, "price": 7000, "changePct": 2.0, "candles": [candle(1000, 7000)]},
     ("USDEUR=X", "1d"): {"price": 0.5, "candles": [candle(500, 0.9), candle(1500, 0.8), candle(2500, 0.5)]},
     ("USDEUR=X", "1h"): {"price": 0.6, "candles": [candle(0, 0.7), candle(2000, 0.6)]},
@@ -142,6 +143,16 @@ class FxTest(unittest.TestCase):
         self.assertEqual((got["AAPL"]["price"], got["AAPL"]["currency"]), (120, "USD"))  # kein Kurs → Original
         self.assertEqual(got["GC=F"]["price"], 2000)
         self.assertEqual(got["BAD"], {"symbol": "BAD", "error": "Titel nicht gefunden"})
+
+
+    def test_volatility_index_is_never_converted(self):
+        d = fx.chart_in("^VIX", "1d", False, "EUR")  # Punkte, kein Preis: 21 bleibt 21, ohne Währungszeichen
+        self.assertEqual((d["price"], d["candles"][-1][4], d["currency"]), (21, 21, ""))
+        self.assertNotIn("origCurrency", d)
+        q = {"symbol": "^VIX", "price": 21, "changePct": 5.0, "currency": "USD", "time": 3000, "spark": [21], "spark_t": [3000]}
+        with mock.patch.object(fx, "spark", return_value={"^VIX": q}):
+            got = fx.quotes(["^VIX"], "EUR")["quotes"][0]
+        self.assertEqual((got["price"], got["changePct"], got["currency"]), (21, 5.0, ""))
 
 
 class FourHourTest(unittest.TestCase):
