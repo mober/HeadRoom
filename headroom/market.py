@@ -5,7 +5,7 @@ import bisect
 import time
 import urllib.parse
 
-from .assets import classify
+from .assets import SECTOR_DE, TYPE_DE, classify
 from .cache import cached
 from .yahoo import UpstreamError, yahoo
 
