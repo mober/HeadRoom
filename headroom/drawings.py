@@ -1,23 +1,21 @@
 """Zeichnungen je Titel (Trendlinien, Fibonacci, …)."""
 
 import math
-import os
 import re
-import threading
 import time
 
-from .storage import clean_text, read_json, user_dir, write_json
+from .storage import clean_text, edit_doc, read_doc, user_file
 
 DRAW_TYPES = {"trend": 2, "ray": 2, "hline": 1, "vline": 1, "rect": 2, "fib": 2, "measure": 2, "text": 1,
               "channel": 3, "position": 3}
 DRAW_MAX = 300           # Zeichnungen je Titel
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
-draw_lock = threading.Lock()
+def drawings_file(user):
+    return user_file(user, "drawings.json")
 
 
 def load_drawings(user):
-    data = read_json(os.path.join(user_dir(user), "drawings.json"), {})
-    return data if isinstance(data, dict) else {}
+    return read_doc(drawings_file(user), {}, dict)
 
 
 def clean_drawing(d):
@@ -44,13 +42,11 @@ def save_drawings(user, symbol, drawings):
     if not isinstance(drawings, list) or len(drawings) > DRAW_MAX:
         raise ValueError("Zu viele Zeichnungen")
     clean = [clean_drawing(d) for d in drawings]
-    with draw_lock:
-        data = load_drawings(user)
+    with edit_doc(drawings_file(user), {}, dict) as doc:
         if clean:
-            data[symbol] = clean
+            doc.data[symbol] = clean
         else:
-            data.pop(symbol, None)
-        write_json(os.path.join(user_dir(user), "drawings.json"), data)
+            doc.data.pop(symbol, None)
     from .alerts import (
         sync_line_alerts,  # erst hier: alerts importiert clean_drawing aus diesem Modul
     )

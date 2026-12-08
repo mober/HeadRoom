@@ -3,7 +3,6 @@
 import bisect
 import math
 import os
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -15,7 +14,7 @@ from .config import DATA
 from .drawings import clean_drawing
 from .fx import quotes
 from .market import INTERVALS, chart
-from .storage import SYMBOL_RE, CorruptFile, clean_text, read_json, user_dir, write_json
+from .storage import SYMBOL_RE, CorruptFile, clean_text, lock_for, read_doc, user_file, write_doc
 from .telegram import APP_URL, tg_notify
 from .userdata import load_prefs, new_list_id
 from .yahoo import UpstreamError
@@ -28,16 +27,23 @@ from .yahoo import UpstreamError
 
 ALERT_MAX = 100             # Alarme je Benutzer
 ALERT_EVERY = int(os.environ.get("HEADROOM_ALERT_EVERY") or 60)  # Sekunden zwischen zwei Prüfungen
-alert_lock = threading.Lock()
+
+
+def alerts_file(user):
+    return user_file(user, "alerts.json")
+
+
+def alerts_lock(user):
+    """Sperre der Alarm-Datei eines Benutzers: um Lesen, Ändern und Speichern (App, Zeichnungen, Prüfung)."""
+    return lock_for(alerts_file(user))
 
 
 def load_alerts(user):
-    data = read_json(os.path.join(user_dir(user), "alerts.json"), [])
-    return data if isinstance(data, list) else []
+    return read_doc(alerts_file(user), [], list)
 
 
 def save_alerts(user, alerts):
-    write_json(os.path.join(user_dir(user), "alerts.json"), alerts)
+    write_doc(alerts_file(user), alerts)
 
 
 def quote_list(symbols):
@@ -118,7 +124,7 @@ def clean_line(v):
 
 def alerts_action(body, user, price_of=current_price, axis_of=bar_axis):
     action = body.get("action")
-    with alert_lock:
+    with alerts_lock(user):
         alerts = load_alerts(user)
         if action == "add":
             symbol = clean_text(body.get("symbol"), 30)
@@ -195,7 +201,7 @@ def sync_line_alerts(user, symbol, drawings):
     """Nach dem Speichern der Zeichnungen: Alarme an verschobenen Linien mitziehen. Gelöschte Linien behalten ihren
     Alarm mit den letzten Punkten (er lässt sich unter ☰ → Kursalarme löschen)."""
     by_id = {d["id"]: d for d in drawings if d["type"] in LINE_TYPES}
-    with alert_lock:
+    with alerts_lock(user):
         alerts = load_alerts(user)
         changed = False
         for a in alerts:
@@ -303,7 +309,7 @@ def check_alerts(fetch_quotes=quote_list, send=None, axis_of=bar_axis):
                 hits.append((a["id"], q))
         if not hits and not updates:
             continue
-        with alert_lock:  # neu laden: der Benutzer kann inzwischen etwas geändert haben
+        with alerts_lock(n):  # neu laden: der Benutzer kann inzwischen etwas geändert haben
             alerts = load_alerts(n)
             ids = dict(hits)
             done = []

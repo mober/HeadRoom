@@ -3,7 +3,7 @@
 // „Crypto-Lage“ (Stimmungs-Score mit Signalen für BTC/ETH/SOL, Liquidationen 24 h, Fear & Greed) und eine Zeile in der
 // Marktampel. Läuft das Dashboard nicht (z. B. lokal), bleibt alles ausgeblendet. Alle 5 Min., letzter Stand sofort.
 
-const cx = { data: store.get("cryptoSnap", null), timer: null };
+const cx = { data: store.get("cryptoSnap", null) };
 const CX_FG = { "Extreme Fear": L("Extreme Angst", "Extreme fear"), Fear: L("Angst", "Fear"), Neutral: "Neutral",
   Greed: L("Gier", "Greed"), "Extreme Greed": L("Extreme Gier", "Extreme greed") };
 const cxOk = () => !!cx.data?.available;
@@ -17,11 +17,10 @@ async function loadCrypto() {
   } catch (e) { /* letzter Stand bleibt */ }
   renderCryptoPanel();
 }
+const cryptoPoll = poll({ every: 5 * 60_000, run: loadCrypto });
 function startCrypto() {
   renderCryptoPanel();
-  loadCrypto();
-  clearInterval(cx.timer);
-  cx.timer = setInterval(() => { if (!document.hidden) loadCrypto(); }, 5 * 60_000);
+  cryptoPoll.start();
 }
 
 // Yahoo-Symbol → Kürzel im Dashboard (wie coin_of in cryptodash.py): BTC-USD → BTC, HYPE32196-USD → HYPE

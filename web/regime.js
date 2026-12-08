@@ -3,7 +3,7 @@
 // Signale: S&P 500, Nasdaq 100, DAX und Bitcoin über/unter der 200-Tage-Linie, dazu das VIX-Niveau.
 // Klick zeigt die Signale; ein Klick auf ein Signal öffnet dessen Chart. Letzter Stand sofort aus dem localStorage.
 
-const regime = { data: store.get("regimeSnap", null), timer: null };
+const regime = { data: store.get("regimeSnap", null) };
 const RG_LABEL = { on: "Risk-on", neutral: L("Neutral", "Neutral"), off: "Risk-off" };
 const RG_HINT = {
   on: L("Die meisten Signale stehen auf Aufwärtstrend und Ruhe", "Most signals point to uptrends and calm markets"),
@@ -68,9 +68,8 @@ $("regimeBtn").addEventListener("click", (e) => {
 });
 
 // Beim Start und alle 5 Minuten (Tageskerzen ändern sich langsam; der Server hält sie ohnehin zwischen)
+const regimePoll = poll({ every: 5 * 60_000, run: loadRegime });
 function startRegime() {
   renderRegime();
-  loadRegime();
-  clearInterval(regime.timer);
-  regime.timer = setInterval(() => { if (!document.hidden) loadRegime(); }, 5 * 60_000);
+  regimePoll.start();
 }

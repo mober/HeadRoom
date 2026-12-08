@@ -84,6 +84,97 @@ class ReadJsonTest(unittest.TestCase):
         self.assertEqual([n for n in os.listdir(storage.user_dir(U)) if n.endswith(".tmp")], [])
 
 
+class DocTest(unittest.TestCase):
+    """read_doc / edit_doc / write_doc: eine Sperre je Datei, schreiben nur bei Änderung, nie nach einem Fehler."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=TMP)
+        self.path = os.path.join(self.dir, "doc.json")
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_read_default_is_a_copy_and_checks_type(self):
+        d = storage.read_doc(self.path, {"a": []}, dict)
+        d["a"].append(1)
+        self.assertEqual(storage.read_doc(self.path, {"a": []}, dict), {"a": []})
+        storage.write_doc(self.path, [1, 2])
+        self.assertEqual(storage.read_doc(self.path, {}, dict), {})  # falscher Typ → Standard
+        self.assertEqual(storage.read_doc(self.path, {}, list), [1, 2])
+
+    def test_edit_writes_changes_and_replacements(self):
+        with storage.edit_doc(self.path, {}, dict) as doc:
+            doc.data["x"] = 1
+        self.assertEqual(storage.read_doc(self.path, {}), {"x": 1})
+        with storage.edit_doc(self.path, {}, dict) as doc:
+            doc.data = {"y": 2}
+        self.assertEqual(storage.read_doc(self.path, {}), {"y": 2})
+
+    def test_edit_without_change_does_not_write(self):
+        with storage.edit_doc(self.path, {}, dict):
+            pass
+        self.assertFalse(os.path.exists(self.path))  # fehlende Datei bleibt fehlend
+        storage.write_doc(self.path, {"x": 1})
+        before = os.stat(self.path).st_mtime_ns
+        with storage.edit_doc(self.path, {}, dict) as doc:
+            doc.data["x"] = 1
+        self.assertEqual(os.stat(self.path).st_mtime_ns, before)
+
+    def test_edit_error_leaves_file_untouched(self):
+        storage.write_doc(self.path, {"x": 1})
+        with self.assertRaises(ValueError), storage.edit_doc(self.path, {}, dict) as doc:
+            doc.data["x"] = 2
+            raise ValueError("ungültig")
+        self.assertEqual(storage.read_doc(self.path, {}), {"x": 1})
+
+    def test_edit_corrupt_file_raises_and_stays(self):
+        write_raw(self.path, BROKEN)
+        with self.assertRaises(storage.CorruptFile), storage.edit_doc(self.path, {}, dict) as doc:
+            doc.data["x"] = 1
+        with open(self.path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), BROKEN)
+
+    def test_concurrent_edits_lose_nothing(self):
+        def add(i):
+            for k in range(10):
+                with storage.edit_doc(self.path, {}, dict) as doc:
+                    n = dict(doc.data)  # bewusst langsam: lesen, kurz warten, schreiben
+                    threading.Event().wait(0.0005)
+                    n[f"{i}-{k}"] = True
+                    doc.data = n
+        threads = [threading.Thread(target=add, args=(i,)) for i in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(storage.read_doc(self.path, {})), 80)
+
+    def test_lock_is_per_file_and_reentrant(self):
+        other = os.path.join(self.dir, "other.json")
+        self.assertIs(storage.lock_for(self.path), storage.lock_for(os.path.join(self.dir, ".", "doc.json")))
+        self.assertIsNot(storage.lock_for(self.path), storage.lock_for(other))
+        with storage.edit_doc(self.path, {}, dict) as doc:
+            done = threading.Event()
+            t = threading.Thread(target=lambda: (storage.write_doc(other, {"o": 1}), done.set()))
+            t.start()
+            self.assertTrue(done.wait(2), "andere Datei darf nicht warten")
+            t.join()
+            doc.data["inner"] = storage.read_doc(self.path, {}).get("x", 0)  # gleiche Datei im Block lesen: kein Deadlock
+        self.assertEqual(storage.read_doc(self.path, {}), {"inner": 0})
+
+    def test_concurrent_positions_from_two_devices(self):
+        user = "doctester"
+        def put(sym):
+            userdata.positions_action({"symbol": sym, "qty": 1, "price": 10, "currency": "USD"}, user)
+        threads = [threading.Thread(target=put, args=(f"S{i}",)) for i in range(30)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(userdata.load_positions(user)), 30)
+        shutil.rmtree(storage.user_dir(user), ignore_errors=True)
+
+
 class DrawingInputTest(unittest.TestCase):
     def test_rejects_nan_and_infinite_points(self):
         for bad in (float("nan"), float("inf"), 1e16):

@@ -78,14 +78,12 @@ async function start() {
   loadPositions(); // Einstandskurse (positions.js)
   if (!routeFromHash() && state.favs.length && !isMobile()) openSymbol(state.favs[0]); // views.js
   refreshQuotes();
-  setInterval(() => refreshQuotes(settings.cur, true), 60_000);
+  // Kurse der Liste und Chart des offenen Titels jede Minute und zurück im Tab (poll in util.js)
+  poll({ every: 60_000, run: () => refreshQuotes(settings.cur, true) }).start({ now: false });
+  poll({ every: 60_000, when: () => !!state.current, run: () => loadChart(true, true) }).start({ now: false });
   scheduleLive(5_000);
-  // Zurück im Tab: sofort aktualisieren statt bis zu 5 Min. auf den nächsten Takt zu warten
+  // Live-Kurs hat seinen eigenen, anpassbaren Takt (live.js): zurück im Tab sofort
   document.addEventListener("visibilitychange", () => { if (!document.hidden) scheduleLive(500); });
-  setInterval(() => {
-    if (state.current && !document.hidden) loadChart(true, true);
-  }, 60_000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshQuotes(); });
 }
 // Der Server liefert abgelaufene Kurse sofort und fragt Yahoo im Hintergrund – 5 s später sind sie frisch da
 // (Chart und Tageskerzen laden sich selbst nach, siehe loadChart und loadDaily)

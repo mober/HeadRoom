@@ -117,12 +117,12 @@ Token wie in Schritt 4 ablegen. Bestehende Verbindungen bleiben erhalten, weil s
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests     # Listen, Export/Import, Alarme, Positionen, Depot-Übersicht, Marktampel, Ranking, Crypto-Dashboard, Telegram, Datendateien, Anmeldung/Rechte, Währungen, Kursdaten, Endpunkt-Tabelle – ohne Netz
+python3 -m unittest discover -s tests     # Listen, Export/Import, Alarme, Positionen, Depot-Übersicht, Marktampel, Ranking, Crypto-Dashboard, Telegram, Datendateien, Anmeldung/Rechte, Währungen, Kursdaten, Suche, Endpunkt-Tabelle, fehlende Namen/Importe – ohne Netz
 python3 tests/browser/smoke.py            # Rauchtest im Browser (Chrome ohne Fenster, braucht Netz, ~15 s)
 ```
 
 Der Rauchtest startet einen Testserver mit leerem Datenordner und angemeldetem Admin und klickt die App am Desktop und
-in Handy-Breite durch (`tests/browser/smoke.js`): Depot, Heatmap, Ranking, Chart, Zeichnen mit Rückgängig, Menüs,
+in Handy-Breite durch (`tests/browser/smoke.js`): Depot, Heatmap, Ranking, Chart, Suche, Zeichnen mit Rückgängig, Menüs, Takte,
 Design und Währung. Geprüft wird je Schritt, dass genau die richtige Ansicht sichtbar ist (Knopf, Adresse, auf dem Handy
 vorn) und am Ende, dass die Konsole keinen Fehler zeigt. `deploy/deploy.sh` führt ihn am committeten Stand aus
 (`SKIP_SMOKE=1` überspringt ihn). Ohne Chrome wird er übersprungen (`--require` macht daraus einen Fehler).
@@ -137,7 +137,8 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
 ## Aufbau
 
 - `server.py` startet nur den Server; der Code liegt im Paket `headroom/` (jedes Modul importiert nur aus den davor genannten; einzige Ausnahme: `drawings` ruft beim Speichern `alerts` auf):
-  `config` (Pfade), `storage` (Datendateien, Eingaben bereinigen), `assets` (Einordnung in Gruppen), `yahoo` (Abfrage mit
+  `config` (Pfade), `storage` (Datendateien, Eingaben bereinigen; Benutzerdaten nur über `read_doc`/`edit_doc`/`write_doc` – eine
+  Sperre je Datei über Lesen, Ändern und Schreiben, geschrieben wird nur bei Änderung und nie nach einem Fehler), `assets` (Einordnung in Gruppen), `yahoo` (Abfrage mit
   Ausweich-Host, Schutz vor 429), `cache` (Zwischenspeicher, `cached()`), `market` (Suche, Kerzen, Kurse, Live-Kurs),
   `fx` (Währungsumrechnung, Kurse der Liste), `auth` (Benutzer, Sessions, Login-Bremse), `userdata` (Listen, Einstellungen,
   Positionen), `portfolio` (Depot-Übersicht), `scan` (Swing-Setups), `regime` (Marktampel), `momentum` (Ranking), `cryptodash` (Daten des Crypto-Dashboards), `telegram`, `drawings`, `alerts`, `transfer` (Export/Import), `routes` (Endpunkte als Tabelle `GET`/`POST`, Prüfung der Eingaben, `ADMIN_ONLY`),
@@ -165,9 +166,15 @@ ruff check --fix .            # Import-Reihenfolge u. Ä. automatisch richten
   `items` wird beim ersten Laden zur Liste „Watchlist“, Kopie in `favorites.v1.json`), `drawings.json`, `prefs.json`.
   Neue Benutzer starten mit einer Liste „Watchlist“ aus der Startliste `data/favorites.json` (aus `DEFAULT_FAVS`). Einstellungen (Sprache, Design, Farbschema, Währung,
   Chart-Standard, Sortierung …) liegen weiter im localStorage, `web/account.js` gleicht sie nach dem Login mit
-  `/api/me/prefs` ab (Server gewinnt, Änderungen alle 2 s zurück; Liste `SYNC_KEYS`) und löscht sie beim Abmelden vom Gerät.
+  `/api/me/prefs` ab (Server gewinnt, Änderungen alle 2 s zurück) und löscht sie beim Abmelden vom Gerät. Alle Schlüssel im
+  localStorage stehen mit Zuordnung in `STORAGE_KEYS` (`web/util.js`): `sync` (Einstellung des Kontos, abgeglichen),
+  `account` (Zwischenstand mit Daten des Kontos, z. B. Kurse der Liste, Depotwerte), `device`, `legacy`. Beim Abmelden
+  und wenn sich auf dem Gerät ein anderes Konto anmeldet (Schlüssel `owner`, etwa nach abgelaufener Sitzung) löscht
+  `clearAccountData()` alles mit `sync` und `account`. Neuer Schlüssel → dort eintragen, sonst schlägt der Rauchtest an.
 - `web/index.html`, `web/style.css` – Oberfläche ohne Build-Schritt. Skripte (klassisch, teilen sich den globalen Bereich, Reihenfolge in `index.html`):
-  `util.js` (Hilfen, api, Menü, Ereignisse `on`/`emit` zwischen den Skripten – Liste der Ereignisse dort), `state.js` (Einstellungen, Zustand), `views.js` (Ansichten im Hauptbereich: Chart, Depot, Heatmap, Ranking – genau eine
+  `util.js` (Hilfen, api, Menü, Ereignisse `on`/`emit` zwischen den Skripten – Liste der Ereignisse dort, Takte
+  `poll({every, run, when})` für alles, was regelmäßig nachlädt: nur bei sichtbarem Tab, zurück im Tab sofort wenn fällig,
+  nie doppelt), `state.js` (Einstellungen, Zustand), `views.js` (Ansichten im Hauptbereich: Chart, Depot, Heatmap, Ranking – genau eine
   sichtbar; neue Ansicht = Element in `index.html` + `registerView(name, {el, hash, btn, onShow, onHide})`, öffnen mit
   `showView(name)`, Adresse beim Laden über `routeFromHash()`), `lists.js` (Favoriten laden/ändern, mehrere Listen), `list.js` (Anzeige, Gruppen, Sortieren, Drag & Drop),
   `list-menu.js` (Menü je Zeile), `quotes.js` (Kurse alle 60 s), `search.js` (Suche, Tasten),

@@ -4,7 +4,7 @@
 // mit dem Server abgeglichen: Der Stand des Servers gewinnt, Änderungen gehen alle 2 s zurück an den Server.
 // Nutzt util.js: api, $, esc, toast; i18n.js: L; settings.js: renderDrawer, openDrawer.
 
-const SYNC_KEYS = ["settings", "theme", "scheme", "lang", "listSort", "listGrouped", "filter", "closedGroups", "magnet", "drawColor", "drawHidden"];
+const SYNC_KEYS = storageKeys("sync"); // Liste in util.js (STORAGE_KEYS)
 const account = { me: null, lastSent: null, users: null };
 
 function readPrefs() {
@@ -26,6 +26,17 @@ async function ensureAuth() {
     return false;
   }
   account.me = me;
+  // Anderes Konto als zuletzt auf diesem Gerät (z. B. Sitzung abgelaufen, ohne Abmelden neu angemeldet): Daten und
+  // Einstellungen des vorigen Kontos weg, sonst sähe man dessen Symbole oder übernähme dessen Einstellungen
+  const owner = store.get("owner", null);
+  if (owner && owner !== me.user) {
+    clearAccountData();
+    store.frozen = false;
+    store.set("owner", me.user);
+    location.reload();
+    return false;
+  }
+  store.set("owner", me.user);
   let stored = {};
   try { stored = (await api("api/me/prefs")).prefs || {}; } catch (e) {}
   // Nur die bekannten Schlüssel vergleichen; ein gespeicherter Stand ohne diese (z. B. {"reset": …} nach dem
@@ -153,10 +164,8 @@ async function logout() {
   const prefs = readPrefs();
   try { await api("api/me/prefs", { prefs }); } catch (e) {} // letzten Stand sichern
   try { await api("api/logout", {}); } catch (e) {}
-  // Einstellungen vom Gerät nehmen, damit der nächste Benutzer hier nicht die des vorigen erbt
-  for (const k of SYNC_KEYS) { try { localStorage.removeItem(k); } catch (e) {} }
-  try { localStorage.removeItem("pfSnap"); localStorage.removeItem("rankSnap"); } catch (e) {} // Depotwerte (portfolio.js) und Ranking gehören nicht aufs nächste Konto
-  try { sessionStorage.removeItem("prefsReload"); } catch (e) {}
+  // Einstellungen und Daten des Kontos vom Gerät nehmen, damit der nächste Benutzer sie hier nicht sieht oder erbt
+  clearAccountData();
   account.me = null;
   location.reload();
 }

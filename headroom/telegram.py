@@ -11,7 +11,7 @@ import urllib.request
 
 from .auth import USER_RE, load_users
 from .config import DATA
-from .storage import read_json, user_dir, write_json
+from .storage import read_doc, user_file, write_doc
 
 # telegram.json je Benutzer: {chatId, chatName, linked}. Verbinden: Die App holt einen Einmal-Code, der Link
 # t.me/<bot>?start=<code> öffnet Telegram, der Bot bekommt "/start <code>" (Long-Polling, kein Webhook nötig).
@@ -37,9 +37,12 @@ def tg_call(method, params=None, timeout=15):
     return data.get("result")
 
 
+def tg_file(user):
+    return user_file(user, "telegram.json")
+
+
 def load_tg(user):
-    data = read_json(os.path.join(user_dir(user), "telegram.json"), {})
-    return data if isinstance(data, dict) else {}
+    return read_doc(tg_file(user), {}, dict)
 
 
 def tg_notify(user, text):
@@ -77,7 +80,7 @@ def telegram_action(body, user):
             tg_codes[code] = (user, now + TG_LINK_TTL)
         return {**telegram_status(user), "url": f"https://t.me/{bot}?start={code}", "expires": int(now + TG_LINK_TTL)}
     if action == "unlink":
-        write_json(os.path.join(user_dir(user), "telegram.json"), {})
+        write_doc(tg_file(user), {})
         return telegram_status(user)
     if action == "test":
         if not load_tg(user).get("chatId"):
@@ -104,7 +107,7 @@ def tg_handle(msg):
         if user and exp >= time.time() and user in load_users()["users"]:
             frm = msg.get("from") or {}
             name = (frm.get("username") and "@" + frm["username"]) or frm.get("first_name") or ""
-            write_json(os.path.join(user_dir(user), "telegram.json"), {"chatId": chat, "chatName": name, "linked": int(time.time())})
+            write_doc(tg_file(user), {"chatId": chat, "chatName": name, "linked": int(time.time())})
             tg_call("sendMessage", {"chat_id": chat,
                                      "text": f"✅ Verbunden mit dem Headroom-Konto „{user}“. Kursalarme kommen ab jetzt hier an. Trennen: /stop"})
         else:
@@ -114,7 +117,7 @@ def tg_handle(msg):
         users_dir = os.path.join(DATA, "users")
         for n in os.listdir(users_dir) if os.path.isdir(users_dir) else []:
             if USER_RE.match(n) and load_tg(n).get("chatId") == chat:
-                write_json(os.path.join(user_dir(n), "telegram.json"), {})
+                write_doc(tg_file(n), {})
         tg_call("sendMessage", {"chat_id": chat, "text": "Getrennt – dieser Chat bekommt keine Kursalarme mehr."})
     else:
         tg_call("sendMessage", {"chat_id": chat, "text": "Hallo! Ich melde Kursalarme aus Headroom. Verbinden: in Headroom unter "

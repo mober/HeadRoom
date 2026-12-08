@@ -4,18 +4,16 @@ import math
 import os
 import re
 import secrets
-import threading
 import time
 
 from .assets import CLASS_ORDER, classify
 from .config import DATA
-from .storage import SYMBOL_RE, clean_text, read_json, user_dir, write_json
+from .storage import SYMBOL_RE, clean_text, edit_doc, lock_for, read_doc, read_json, user_file, write_doc, write_json
 
 # ---------------------------------------------------------------- Daten je Benutzer
 # data/users/<name>/favorites.json, drawings.json, prefs.json
 # ---------------------------------------------------------------- Favoriten
 
-fav_lock = threading.RLock()  # RLock: favorites_action → load_favs → template_items
 
 # Standardliste, die einmalig beim ersten Start eingetragen wird (Flag "seeded" in favorites.json).
 # Danach gehört die Liste dir: Löschst du alles, erscheinen wieder die Vorschläge statt der Standardliste.
@@ -66,7 +64,7 @@ def default_items():
 FAV_FILE = os.path.join(DATA, "favorites.json")
 def template_items():
     """Startliste für neue Benutzer: data/favorites.json (beim ersten Mal aus DEFAULT_FAVS angelegt)."""
-    with fav_lock:
+    with lock_for(FAV_FILE):
         data = read_json(FAV_FILE, {"items": []})
         if not isinstance(data, dict) or not isinstance(data.get("items"), list):
             data = {"items": []}
@@ -95,14 +93,18 @@ def new_list_id(taken=()):
             return lid
 
 
+def favs_file(user):
+    return user_file(user, "favorites.json")
+
+
 def load_favs(user):
-    path = os.path.join(user_dir(user), "favorites.json")
-    with fav_lock:
+    path = favs_file(user)
+    with lock_for(path):  # wiedereintrittsfähig: favorites_action hält dieselbe Sperre
         data = read_json(path, None)
         if isinstance(data, dict) and isinstance(data.get("lists"), list) and data["lists"]:
             return data
         if isinstance(data, dict) and isinstance(data.get("items"), list):
-            write_json(os.path.join(user_dir(user), "favorites.v1.json"), data)  # altes Format aufheben
+            write_doc(user_file(user, "favorites.v1.json"), data)  # altes Format aufheben
             items = data["items"]
         else:
             items = template_items()  # erster Besuch: Startliste übernehmen
@@ -112,7 +114,7 @@ def load_favs(user):
 
 
 def save_favs(user, data):
-    write_json(os.path.join(user_dir(user), "favorites.json"), data)
+    write_doc(favs_file(user), data)
 
 
 def favorites_payload(data):
@@ -152,7 +154,7 @@ def new_item(body, symbol):
 def favorites_action(body, user):
     action = body.get("action")
     symbol = clean_text(body.get("symbol"), 30)
-    with fav_lock:
+    with lock_for(favs_file(user)):  # Lesen, Ändern, Schreiben am Stück
         data = load_favs(user)
         lists = data["lists"]
         extra = {}
@@ -246,12 +248,8 @@ def favorites_action(body, user):
 
 # Einstellungen (Sprache, Design, Währung, Chart-Standard …) als Schlüssel → Text, so wie im localStorage des Browsers
 PREF_KEY_RE = re.compile(r"^[A-Za-z]{1,30}$")
-prefs_lock = threading.Lock()
-
-
 def load_prefs(user):
-    data = read_json(os.path.join(user_dir(user), "prefs.json"), {})
-    return data if isinstance(data, dict) else {}
+    return read_doc(user_file(user, "prefs.json"), {}, dict)
 
 
 def clean_prefs(prefs):
@@ -266,8 +264,7 @@ def clean_prefs(prefs):
 
 def save_prefs(user, prefs):
     clean = clean_prefs(prefs)
-    with prefs_lock:
-        write_json(os.path.join(user_dir(user), "prefs.json"), clean)
+    write_doc(user_file(user, "prefs.json"), clean)
     return {"prefs": clean}
 
 
@@ -276,12 +273,12 @@ def save_prefs(user, prefs):
 # (currency sagt, welche); Gewinn/Verlust rechnet die App (positions.js).
 
 POS_MAX = 500
-pos_lock = threading.Lock()
+def positions_file(user):
+    return user_file(user, "positions.json")
 
 
 def load_positions(user):
-    data = read_json(os.path.join(user_dir(user), "positions.json"), {})
-    return data if isinstance(data, dict) else {}
+    return read_doc(positions_file(user), {}, dict)
 
 
 def clean_position(v):
@@ -301,13 +298,11 @@ def positions_action(body, user):
     sym = clean_text(body.get("symbol"), 30)
     if not SYMBOL_RE.match(sym):
         raise ValueError("Ungültiges Symbol")
-    with pos_lock:
-        data = load_positions(user)
+    with edit_doc(positions_file(user), {}, dict) as doc:
         if body.get("remove"):
-            data.pop(sym, None)
+            doc.data.pop(sym, None)
         else:
-            if sym not in data and len(data) >= POS_MAX:
+            if sym not in doc.data and len(doc.data) >= POS_MAX:
                 raise ValueError(f"Höchstens {POS_MAX} Positionen")
-            data[sym] = clean_position({**body, "updated": None})
-        write_json(os.path.join(user_dir(user), "positions.json"), data)
-    return {"positions": data}
+            doc.data[sym] = clean_position({**body, "updated": None})
+    return {"positions": doc.data}

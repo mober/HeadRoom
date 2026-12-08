@@ -22,10 +22,61 @@ function emit(ev, ...args) {
   }
 }
 
-const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+// Takte: poll({every, run, when}) lädt regelmäßig nach – einheitlich für alle Daten, die sich von selbst ändern.
+//   - läuft nur bei sichtbarem Tab; zurück im Tab sofort, wenn der letzte Lauf älter als every ist
+//   - when(): nur dann (z. B. Ansicht offen); nie zwei Läufe gleichzeitig
+//   - Fehler in run stoppen den Takt nicht: Hinweis in der Konsole, nächster Versuch nach every
+// p.start() beginnt (fällig sofort; start({now: false}) erst nach every), p.stop() hält an, p.touch() zählt einen
+// außerhalb gemachten Lauf mit (z. B. Laden beim Öffnen der Ansicht), p.now() läuft sofort, falls when() passt.
+const pollers = [];
+function poll({ every, run, when = () => true }) {
+  const p = { every, last: 0, busy: false, active: false };
+  p.now = async () => {
+    if (p.busy || !p.active || document.hidden || !when()) return;
+    p.busy = true;
+    p.last = Date.now();
+    try { await run(); } catch (e) { console.warn("Takt fehlgeschlagen:", e); }
+    p.busy = false;
+  };
+  p.check = () => { if (Date.now() - p.last >= p.every) p.now(); };
+  p.start = ({ now = true } = {}) => { p.active = true; if (!now) p.touch(); p.check(); return p; };
+  p.stop = () => { p.active = false; };
+  p.touch = () => { p.last = Date.now(); };
+  pollers.push(p);
+  return p;
+}
+setInterval(() => pollers.forEach((p) => p.check()), 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollers.forEach((p) => p.check()); });
+
+// Alle Schlüssel im localStorage, je mit Zuordnung – neuer Schlüssel: hier eintragen (der Rauchtest prüft das).
+//   sync     Einstellung des Kontos: mit dem Server abgeglichen (account.js), beim Abmelden vom Gerät genommen
+//   account  Daten des Kontos, nur als Zwischenstand (Symbole der Liste, Depotwerte …): beim Abmelden und beim
+//            Anmelden eines anderen Kontos gelöscht, nie zum Server
+//   device   gehört zum Gerät (Fensteraufteilung, öffentliche Marktdaten, Ansichts-Optionen)
+//   legacy   nur noch gelesen, um alte Einstellungen zu übernehmen (state.js)
+const STORAGE_KEYS = {
+  settings: "sync", theme: "sync", scheme: "sync", lang: "sync", listSort: "sync", listGrouped: "sync", filter: "sync",
+  closedGroups: "sync", magnet: "sync", drawColor: "sync", drawHidden: "sync",
+  owner: "account", activeList: "account", quoteSnap: "account", fxHint: "account", pfSnap: "account", rankSnap: "account",
+  sideHidden: "device", regimeSnap: "device", cryptoSnap: "device", pfSort: "device", pfRange: "device", pfChg: "device",
+  hmPeriod: "device", hmSize: "device", rkSort: "device",
+  tf: "legacy", ctype: "legacy", inds: "legacy", log: "legacy", ext: "legacy",
 };
+const storageKeys = (...kinds) => Object.keys(STORAGE_KEYS).filter((k) => kinds.includes(STORAGE_KEYS[k]));
+
+const store = {
+  frozen: false, // nach clearAccountData bis zum Neuladen: kein Takt schreibt die gelöschten Daten wieder hin
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { if (store.frozen) return; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  remove(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+
+// Konto-Daten und Einstellungen vom Gerät nehmen (Abmelden, anderes Konto). Danach muss die Seite neu laden.
+function clearAccountData() {
+  for (const k of storageKeys("sync", "account")) store.remove(k);
+  try { sessionStorage.removeItem("prefsReload"); } catch (e) {}
+  store.frozen = true;
+}
 
 // Nach einem 401 (abgemeldet, z. B. Session abgelaufen oder in einem alten Tab) fragen die Zeitgeber nicht weiter ab;
 // das Login lädt die Seite neu und setzt damit auch das hier zurück.

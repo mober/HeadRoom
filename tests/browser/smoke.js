@@ -101,6 +101,19 @@
       closeMenu();
     } else check("Marktampel: sichtbar", false, "keine Daten");
 
+    // Suche (search.js, /api/search): Server-Antwort und Treffer in der Liste unter dem Suchfeld
+    let found = null;
+    try { found = await api("api/search?q=siemens"); } catch (e) { found = { error: e.message }; }
+    check("Suche: Server antwortet", Array.isArray(found?.results) && found.results.length > 0,
+      found?.error || `${found?.results?.length} Treffer`);
+    const q = document.getElementById("q");
+    q.value = "siemens";
+    q.dispatchEvent(new Event("input", { bubbles: true }));
+    check("Suche: Treffer angezeigt", await until(() => document.querySelectorAll("#results .res[data-i]").length > 0, 15000));
+    q.value = "";
+    q.dispatchEvent(new Event("input", { bubbles: true }));
+    hideResults();
+
     // Menüs der Liste (lists.js, list-menu.js)
     openListMenu();
     check("Listen-Menü", !document.getElementById("menu").hidden && document.querySelectorAll("#menu [data-list]").length === state.lists.length);
@@ -115,6 +128,35 @@
     await wait(300);
     expectView("Liste → Chart", "detail", "view", null, null);
     await wait(1500);
+
+    // Takte (poll in util.js): läuft, hält bei when() = false und nach stop(), keine zwei Läufe gleichzeitig
+    check("Takte angemeldet", pollers.length >= 7 && pollers.filter((p) => p.active).length >= 7, `${pollers.length} Takte`);
+    let runs = 0, gate = true, slow = 0;
+    const tp = poll({ every: 1000, when: () => gate, run: async () => { runs++; slow++; await wait(1500); slow--; } }).start();
+    await wait(50);
+    check("Takt: läuft sofort", runs === 1, runs);
+    tp.now();
+    check("Takt: kein zweiter Lauf gleichzeitig", runs === 1 && slow === 1, `${runs} Läufe`);
+    await wait(2600);
+    check("Takt: wiederholt", runs >= 2, runs);
+    gate = false; const r1 = runs; await wait(2200);
+    check("Takt: when() = false hält an", runs === r1, `${r1} → ${runs}`);
+    gate = true; tp.stop(); await wait(2200);
+    check("Takt: stop() hält an", runs === r1, `${r1} → ${runs}`);
+    let fails = 0;
+    const fp = poll({ every: 500, run: () => { fails++; throw new Error("absichtlich"); } }).start();
+    await wait(1700); fp.stop();
+    check("Takt: läuft nach Fehler weiter", fails >= 2, fails);
+
+    // localStorage: jeder Schlüssel in STORAGE_KEYS (util.js) eingetragen; Abmelden lässt nichts vom Konto zurück
+    const unknown = Object.keys(localStorage).filter((k) => !(k in STORAGE_KEYS));
+    check("localStorage: alle Schlüssel eingetragen", unknown.length === 0, unknown.join(", "));
+    check("localStorage: Konto vermerkt", store.get("owner") === account.me?.user, store.get("owner"));
+    check("localStorage: Kursstand da", localStorage.getItem("quoteSnap") != null);
+    clearAccountData(); // wie beim Abmelden, ohne die Seite neu zu laden
+    store.set("quoteSnap", { x: 1 }); // ein Takt danach darf nichts zurückschreiben
+    const left = Object.keys(localStorage).filter((k) => ["sync", "account"].includes(STORAGE_KEYS[k]));
+    check("Abmelden: Konto-Daten weg", left.length === 0, left.join(", "));
     check("Keine Fehler in der Konsole", errors.length === 0, errors.join(" | "));
   }
 

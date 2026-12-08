@@ -1,9 +1,13 @@
-"""Datendateien: atomar schreiben, beschädigte Dateien nie still überschreiben; Hilfen für Eingaben."""
+"""Datendateien: atomar schreiben, beschädigte Dateien nie still überschreiben, je Datei eine Sperre für
+Lesen → Ändern → Schreiben (edit_doc); Hilfen für Eingaben."""
 
+import contextlib
+import copy
 import json
 import os
 import re
 import tempfile
+import threading
 import time
 
 from .config import DATA
@@ -52,6 +56,64 @@ def write_json(path, data):
             pass
         raise
 
+
+# ---------------------------------------------------------------- Dokumente: eine Sperre je Datei
+# Alle Benutzerdaten gehen über read_doc / edit_doc / write_doc. Die Sperre gilt je Datei (also je Benutzer und Art),
+# ist wiedereintrittsfähig (edit_doc darf Funktionen aufrufen, die dieselbe Datei lesen) und hält über Lesen, Ändern und
+# Schreiben, damit sich zwei gleichzeitige Änderungen (zwei Geräte, Alarm-Prüfung) nie gegenseitig überschreiben.
+
+_locks = {}
+_locks_guard = threading.Lock()
+
+
+def lock_for(path):
+    with _locks_guard:
+        return _locks.setdefault(os.path.abspath(path), threading.RLock())
+
+
+def user_file(user, name):
+    return os.path.join(user_dir(user), name)
+
+
+def read_doc(path, default, kind=None):
+    """Datei lesen; fehlt sie oder hat sie nicht den Typ kind (dict/list), eine Kopie von default."""
+    with lock_for(path):
+        data = read_json(path, None)
+    if data is None or (kind is not None and not isinstance(data, kind)):
+        return copy.deepcopy(default)
+    return data
+
+
+class Doc:
+    """Inhalt einer Datei in edit_doc: doc.data lesen, ändern oder ganz ersetzen."""
+
+    def __init__(self, data):
+        self.data = data
+
+
+def _dump(data):
+    return json.dumps(data, sort_keys=True, ensure_ascii=False)
+
+
+@contextlib.contextmanager
+def edit_doc(path, default, kind=None):
+    """with edit_doc(pfad, {}) as doc: doc.data[...] = ... – gesperrt lesen, ändern, schreiben. Geschrieben wird nur,
+    wenn sich etwas geändert hat, und nicht, wenn im Block ein Fehler auftritt (dann bleibt die Datei wie sie war)."""
+    with lock_for(path):
+        doc = Doc(read_doc(path, default, kind))
+        before = _dump(doc.data)
+        yield doc
+        if _dump(doc.data) != before:
+            write_json(path, doc.data)
+
+
+def write_doc(path, data):
+    """Datei ganz ersetzen (gesperrt, atomar)."""
+    with lock_for(path):
+        write_json(path, data)
+
+
+# ---------------------------------------------------------------- Eingaben
 
 def clean_text(v, limit=80):
     return re.sub(r"\s+", " ", str(v or "")).strip()[:limit]

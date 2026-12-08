@@ -307,7 +307,5 @@ function waitForTelegram(expires) {
 // Nach dem Login: Alarme und Telegram-Status laden, danach jede Minute abgleichen (zeigt ausgelöste Alarme an)
 async function startAlerts() {
   try { alertState.tg = await api("api/telegram"); } catch (e) {}
-  await loadAlerts();
-  setInterval(() => { if (!document.hidden) loadAlerts(); }, 60_000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) loadAlerts(); });
+  poll({ every: 60_000, run: loadAlerts }).start(); // jede Minute und zurück im Tab
 }

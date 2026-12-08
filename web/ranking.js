@@ -14,7 +14,7 @@ const RK_COLS = [ // Schlüssel, Überschrift, Wert – Score vorn (auf dem Hand
 ];
 const RK_TTL = 30 * 60_000; // Tageskerzen: alle 30 Min. reicht
 
-const rk = { data: store.get("rankSnap", null), loading: false, error: "", failedAt: 0, filter: "Alle", sort: store.get("rkSort", "score"), timer: null };
+const rk = { data: store.get("rankSnap", null), loading: false, error: "", failedAt: 0, filter: "Alle", sort: store.get("rkSort", "score") };
 const rkOpen = () => viewOpen("ranking");
 const rkKey = () => [settings.cur, ...state.favs.map((f) => f.symbol).sort()].join(",");
 const rkRow = (sym) => rk.data?.results.find((x) => x.symbol === sym) || null; // auch der alte Stand, bis der neue da ist
@@ -38,17 +38,16 @@ async function loadRanking(force) {
   if (state.sort === "momentum") renderList();
 }
 
-// ---------- Ansicht (views.js): beim Öffnen laden (falls alt), alle 30 Min. aktualisieren
+// ---------- Ansicht (views.js): beim Öffnen laden (falls alt), solange offen jede Minute prüfen – loadRanking lädt
+// erst neu, wenn der Stand älter als RK_TTL ist (oder Liste/Währung anders sind)
 
+poll({ every: 60_000, when: rkOpen, run: () => loadRanking() }).start({ now: false });
 registerView("ranking", {
   el: "rk", hash: "#ranking", btn: "rkBtn",
   onShow() {
     renderRanking();
     loadRanking();
-    clearInterval(rk.timer);
-    rk.timer = setInterval(() => { if (rkOpen() && !document.hidden) loadRanking(); }, RK_TTL);
   },
-  onHide() { clearInterval(rk.timer); rk.timer = null; },
 });
 $("rkBtn").addEventListener("click", () => showView("ranking"));
 // Andere Liste oder Währung (aus renderList): neu laden, sobald die Ansicht offen ist oder die Liste danach sortiert

@@ -1,10 +1,9 @@
 """Export und Import aller Daten eines Benutzers (Sicherung als JSON)."""
 
-import os
 import time
 
-from .drawings import DRAW_MAX, DRAW_TYPES, clean_drawing, draw_lock, load_drawings
-from .storage import SYMBOL_RE, clean_text, user_dir, write_json
+from .drawings import DRAW_MAX, DRAW_TYPES, clean_drawing, drawings_file, load_drawings
+from .storage import SYMBOL_RE, clean_text, write_doc
 from .userdata import (
     DEFAULT_LIST_NAME,
     LIST_ID_RE,
@@ -13,12 +12,11 @@ from .userdata import (
     POS_MAX,
     clean_position,
     clean_prefs,
-    fav_lock,
     load_favs,
     load_positions,
     load_prefs,
     new_list_id,
-    pos_lock,
+    positions_file,
     save_favs,
     save_prefs,
 )
@@ -83,15 +81,12 @@ def import_all(body, user):
                     positions[sym] = clean_position(v)
                 except ValueError:
                     pass
-    with fav_lock:
-        save_favs(user, {"lists": lists})
-    with draw_lock:
-        write_json(os.path.join(user_dir(user), "drawings.json"), clean_draws)
+    save_favs(user, {"lists": lists})
+    write_doc(drawings_file(user), clean_draws)
     if prefs is not None:
         save_prefs(user, prefs)
     if positions is not None:
-        with pos_lock:
-            write_json(os.path.join(user_dir(user), "positions.json"), positions)
+        write_doc(positions_file(user), positions)
     return {"lists": len(lists), "favorites": sum(len(l["items"]) for l in lists),
             "drawings": sum(len(v) for v in clean_draws.values()), "prefs": prefs is not None,
             "positions": len(positions or {})}

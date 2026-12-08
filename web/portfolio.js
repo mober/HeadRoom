@@ -20,7 +20,7 @@ const PF_PERIODS = [
 const PF_CLASS_SLOT = { Aktien: 1, "ETFs & Fonds": 3, Crypto: 2, Rohstoffe: 4, Anleihen: 7, Devisen: 6, Futures: 5, Indizes: 8 };
 const PF_MAX_SLICES = 7; // Sektoren/Währungen: die größten 7, der Rest als „Sonstige“
 
-const pf = { data: store.get("pfSnap", null), loading: false, error: "", range: store.get("pfRange", "1J"), sort: store.get("pfSort", "cat"), chg: store.get("pfChg", "1D"), chart: null, series: null, timer: null };
+const pf = { data: store.get("pfSnap", null), loading: false, error: "", range: store.get("pfRange", "1J"), sort: store.get("pfSort", "cat"), chg: store.get("pfChg", "1D"), chart: null, series: null };
 const pfOpen = () => viewOpen("portfolio");
 const eur = (v, d = 2) => (v == null ? "–" : v.toLocaleString(LOCALE, { style: "currency", currency: PF_CUR, minimumFractionDigits: d, maximumFractionDigits: d }));
 const signedEur = (v) => (v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "±") + eur(Math.abs(v)));
@@ -57,18 +57,17 @@ function renderPfEntry() {
 }
 $("pfBtn").addEventListener("click", () => showView("portfolio"));
 
-// ---------- Ansicht (views.js): beim Öffnen laden und jede Minute aktualisieren, beim Schließen den Takt stoppen
+// ---------- Ansicht (views.js): beim Öffnen laden, solange offen jede Minute aktualisieren
 
+const pfPoll = poll({ every: 60_000, when: pfOpen, run: () => loadPortfolio(true) }).start({ now: false });
 registerView("portfolio", {
   el: "pf", hash: "#depot", btn: "pfBtn",
   onShow() {
     renderPfEntry();
     renderPortfolio();
     loadPortfolio(!!pf.data);
-    clearInterval(pf.timer);
-    pf.timer = setInterval(() => { if (pfOpen() && !document.hidden) loadPortfolio(true); }, 60_000);
+    pfPoll.touch();
   },
-  onHide() { clearInterval(pf.timer); pf.timer = null; },
 });
 
 // ---------- Rechnen

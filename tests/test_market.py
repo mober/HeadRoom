@@ -253,6 +253,44 @@ class FundamentalsTest(unittest.TestCase):
         self.assertEqual(f, {"marketCap": 3.4e12, "marketCapCurrency": "USD", "asOf": "2026-11-27", "pe": 13.85})
 
 
+class SearchTest(unittest.TestCase):
+    """market.search mit fester Yahoo-Antwort: Beschriftung auf Deutsch, Gruppe, unbekannte Typen fallen weg."""
+
+    RAW = {"quotes": [
+        {"symbol": "AAPL", "quoteType": "EQUITY", "longname": "Apple Inc. ", "exchDisp": "NASDAQ",
+         "sector": "Technology", "industryDisp": "Consumer Electronics"},
+        {"symbol": "^GDAXI", "quoteType": "INDEX", "shortname": "DAX", "exchange": "GER"},
+        {"symbol": "BTC-USD", "quoteType": "CRYPTOCURRENCY", "shortname": "Bitcoin USD"},
+        {"symbol": "XYZ", "quoteType": "OPTION"},  # unbekannter Typ → nicht in der Liste
+        {"quoteType": "EQUITY"},                   # ohne Symbol → nicht in der Liste
+    ]}
+
+    def search(self, q):
+        cache.cache.data.clear()
+        with mock.patch.object(market, "yahoo", return_value=self.RAW) as y:
+            res = market.search(q)
+        y.assert_called_once()
+        return res
+
+    def test_results_are_labelled_and_grouped(self):
+        res = self.search("apple")
+        self.assertEqual(res["query"], "apple")
+        self.assertEqual([r["symbol"] for r in res["results"]], ["AAPL", "^GDAXI", "BTC-USD"])
+        apple = res["results"][0]
+        self.assertEqual(apple["name"], "Apple Inc.")
+        self.assertEqual(apple["typeLabel"], assets.TYPE_DE["EQUITY"])
+        self.assertEqual(apple["sector"], assets.SECTOR_DE["Technology"])
+        self.assertEqual((apple["cls"], apple["exchange"]), ("Aktien", "NASDAQ"))
+        self.assertEqual(res["results"][1]["cls"], "Indizes")
+        self.assertEqual(res["results"][2]["cls"], "Crypto")
+
+    def test_answer_is_cached_per_query(self):
+        self.search("dax")
+        with mock.patch.object(market, "yahoo") as y:
+            market.search("DAX")
+        y.assert_not_called()
+
+
 class ClassifyTest(unittest.TestCase):
     def test_groups(self):
         cases = [
