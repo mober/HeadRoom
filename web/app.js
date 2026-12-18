@@ -92,8 +92,18 @@ function freshSoon() {
   clearTimeout(freshTimer);
   freshTimer = setTimeout(() => refreshQuotes(settings.cur, true), 5_000);
 }
-// Link zurück zur Startseite des Servers – nur dort, wo die App unter /headroom/ liegt (lokal gibt es keine)
-if (location.pathname.startsWith("/headroom/")) {
+// Link zurück zur Startseite des Servers – nur dort, wo die App unter /headroom/ liegt (lokal gibt es keine).
+// Als eigene App gestartet (?app=1 aus start_url im Manifest) bleibt er weg: Die Startseite gehört nicht zur App.
+// display-mode allein reicht nicht – es gilt auch, wenn Headroom innerhalb der App der Startseite geöffnet wird.
+function ownApp() {
+  let app = new URLSearchParams(location.search).has("app");
+  try {
+    if (app) sessionStorage.setItem("ownApp", "1");
+    app = app || sessionStorage.getItem("ownApp") === "1";
+  } catch (e) { /* ohne Speicher zählt nur die Adresse */ }
+  return app && (matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
+}
+if (location.pathname.startsWith("/headroom/") && !ownApp()) {
   for (const a of document.querySelectorAll(".site-home")) {
     a.hidden = false;
     a.title = L("Zurück zur Startseite", "Back to the start page");

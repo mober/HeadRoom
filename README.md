@@ -264,7 +264,7 @@ wenn alle Treffer Short sind) und rechnet die Stückzahl so, dass ein Stop höch
 (Standard 1 % vom Depotwert in Euro, gemerkt in `settings.swing`); Vorschlag Stop 1,5 × ATR(14) gegen die Richtung,
 Ziel 2 × Risiko in Richtung, begrenzt auf den Depotwert. „Im Chart einzeichnen“ legt die Position als Zeichnung an.
 
-**Als App installieren (PWA):** `web/manifest.webmanifest`, Icons in `web/icons/`, Service Worker `web/sw.js`.
+**Als App installieren (PWA):** `web/manifest.webmanifest`, Icons in `web/icons/`, Service Worker `web/sw.js`. Im Manifest bewusst kein `id`: `./` gilt für die Domain, nicht den Ordner; so ist `start_url` (`./?app=1`) die Kennung – nicht mehr ändern, sonst gilt die App als neue.
 iPhone/iPad: Safari → Teilen → „Zum Home-Bildschirm“; Android/Chrome/Edge: Menü → „App installieren“.
 Der Service Worker lädt „Netz zuerst“ (nach einem Deploy sofort der neue Stand) und hält die Oberfläche für den
 Offline-Start vor; `api/…` wird nie zwischengespeichert. Neue Skripte in `index.html` auch in `SHELL` in `sw.js`
