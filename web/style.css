@@ -82,6 +82,13 @@ h1, h2 { margin: 0; }
   flex: none;
 }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--text); text-decoration: none; }
+/* Zurück zur Startseite des Servers (siteHome in app.js); am Handy im Menü statt in der vollen Kopfzeile */
+.site-home { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 14px; text-decoration: none; white-space: nowrap; }
+.site-home[hidden] { display: none; }
+.site-home:hover { color: var(--text); }
+.top .site-home { min-height: 34px; }
+.login-box .site-home { justify-self: center; align-self: center; }
+.drawer > .site-home { padding: 0 16px; flex: none; }
 .search { position: relative; flex: 1; max-width: 560px; }
 .search input {
   width: 100%;
@@ -834,7 +841,7 @@ table.users select { padding: 3px 6px; border: 1px solid var(--line); border-rad
 /* ---------- Mobil (gleiche Bedingung wie MOBILE_MQ in util.js) ---------- */
 @media (max-width: 760px), (max-height: 520px) and (pointer: coarse) {
   .top { padding: 8px 16px; gap: 10px; }
-  .brand span { display: none; }
+  .brand span, .top .site-home { display: none; }
   .user-btn { padding: 0 9px; }
   .regime { padding: 0 10px; }
   .regime .rg-label, .regime .rg-score { display: none; }

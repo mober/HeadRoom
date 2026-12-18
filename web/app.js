@@ -92,6 +92,13 @@ function freshSoon() {
   clearTimeout(freshTimer);
   freshTimer = setTimeout(() => refreshQuotes(settings.cur, true), 5_000);
 }
+// Link zurück zur Startseite des Servers – nur dort, wo die App unter /headroom/ liegt (lokal gibt es keine)
+if (location.pathname.startsWith("/headroom/")) {
+  for (const a of document.querySelectorAll(".site-home")) {
+    a.hidden = false;
+    a.title = L("Zurück zur Startseite", "Back to the start page");
+  }
+}
 // Installierbar als App (PWA) und Oberfläche auch offline – nur über https oder localhost möglich
 if ("serviceWorker" in navigator) {
   addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
